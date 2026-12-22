@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.db import get_sessionmaker
-from app.routers import chat, documents, me, quizzes, search
+from app.routers import chat, documents, flashcards, me, quizzes, search
 from app.seed import seed_plans
 
 
@@ -20,6 +20,7 @@ app.include_router(documents.router)
 app.include_router(search.router)
 app.include_router(chat.router)
 app.include_router(quizzes.router)
+app.include_router(flashcards.router)
 
 
 @app.get("/health")
