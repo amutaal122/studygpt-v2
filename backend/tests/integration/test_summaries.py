@@ -1,0 +1,94 @@
+from sqlalchemy import select, update
+
+from app.main import app
+from app.models import Document, Plan, Summary, UsageLedger
+from tests.fakes import ScriptedProvider
+from tests.integration.test_chat import hdr, make_client
+from tests.integration.test_quiz import add_doc
+
+GOOD = "## Overview\n- Mitochondria produce most of the cell's ATP [1].\n- Ribosomes build proteins from mRNA [2]."
+
+
+async def post(c, **body):
+    return await c.post("/summaries", headers=hdr(), json=body)
+
+
+async def test_summary_has_validated_citations_and_coverage(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    llm = ScriptedProvider([GOOD + " Bogus [9]."])
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            r = await post(c, kind="detailed")
+            got = await c.get(f"/summaries/{r.json()['id']}", headers=hdr())
+            other = await c.get(f"/summaries/{r.json()['id']}", headers=hdr("mallory"))
+    finally:
+        app.dependency_overrides.clear()
+    b = r.json()
+    assert r.status_code == 200 and b["cached"] is False and "[9]" not in b["content"] and "[1]" in b["content"]
+    assert {s["n"] for s in b["sources"]} == {1, 2} and b["sources"][0]["filename"] == "cells.txt"
+    assert b["coverage"]["sections_used"] == b["coverage"]["sections_total"] == 2
+    assert '<source id="1"' in llm.prompts[0][0]["content"] and got.json()["content"] == b["content"]
+    assert other.status_code == 404
+    async with pg_sessionmaker() as s:
+        led = (await s.execute(select(UsageLedger).where(UsageLedger.feature == "summary"))).scalars().all()
+    assert len(led) == 1
+
+
+async def test_same_request_is_served_from_cache_until_refresh_or_kind_changes(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    llm = ScriptedProvider([GOOD, GOOD + " More [1].", GOOD])
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            a = await post(c)
+            b = await post(c)
+            r = await post(c, refresh=True)
+            k = await post(c, kind="study_guide")
+    finally:
+        app.dependency_overrides.clear()
+    assert (a.json()["cached"], b.json()["cached"], r.json()["cached"], k.json()["cached"]) == (False, True, False, False)
+    assert a.json()["id"] == b.json()["id"] != r.json()["id"] and len(llm.prompts) == 3
+
+
+async def test_uncited_or_empty_output_is_502_and_tokens_still_recorded(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path,
+                                     [ScriptedProvider(["A long summary with no citations at all, sadly invented."])]) as c:
+            r = await post(c)
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 502
+    async with pg_sessionmaker() as s:
+        assert len((await s.execute(select(Summary))).scalars().all()) == 0
+        assert len((await s.execute(select(UsageLedger).where(UsageLedger.feature == "summary"))).scalars().all()) == 1
+
+
+async def test_no_documents_422_and_quota_429(pg_sessionmaker, tmp_path):
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [ScriptedProvider([GOOD])]) as c:
+            none = await post(c)
+        await add_doc(pg_sessionmaker, tmp_path)
+        async with await make_client(pg_sessionmaker, tmp_path, [ScriptedProvider([GOOD])]) as c:
+            async with pg_sessionmaker() as s:
+                await s.execute(update(Plan).where(Plan.code == "free").values(monthly_token_cap=10))
+                s.add(UsageLedger(user_id="alice", feature="chat", model="x", tokens_in=500, tokens_out=500))
+                await s.commit()
+            blocked = await post(c)
+    finally:
+        app.dependency_overrides.clear()
+    assert none.status_code == 422 and blocked.status_code == 429 and blocked.json()["detail"]["upgrade"] is True
+
+
+async def test_document_selection_is_owner_scoped_and_list_delete(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path, user_id="bob", doc_id="bobdoc")
+    await add_doc(pg_sessionmaker, tmp_path)
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [ScriptedProvider([GOOD])]) as c:
+            foreign = await post(c, document_ids=["bobdoc"])  # alice cannot summarise bob's document
+            ok = await post(c, document_ids=["d1"])
+            lst = (await c.get("/summaries", headers=hdr())).json()
+            d = await c.delete(f"/summaries/{ok.json()['id']}", headers=hdr())
+            lst2 = (await c.get("/summaries", headers=hdr())).json()
+    finally:
+        app.dependency_overrides.clear()
+    assert foreign.status_code == 422 and ok.status_code == 200 and len(lst) == 1 and d.status_code == 204 and lst2 == []
