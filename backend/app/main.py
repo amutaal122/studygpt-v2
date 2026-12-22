@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
+from app.config import get_settings
 from app.db import get_sessionmaker
 from app.routers import chat, documents, flashcards, me, quizzes, search, summaries
 from app.seed import seed_plans
@@ -15,6 +17,8 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="StudyGPT v2", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origins, allow_methods=["*"],
+                   allow_headers=["Authorization", "Content-Type"], allow_credentials=False)
 app.include_router(me.router)
 app.include_router(documents.router)
 app.include_router(search.router)

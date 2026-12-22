@@ -1,0 +1,268 @@
+"use client";
+
+import { ArrowUp, FileText, Loader2, Paperclip, Plus, Square } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useApp } from "./AppContext";
+import { Markdown } from "./Markdown";
+import { api, ApiError, streamChat, type Level, type Source, type StoredMessage } from "@/lib/api";
+import { isPending, useDocuments } from "@/lib/useDocuments";
+
+type Msg = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources: Source[];
+  streaming?: boolean;
+  warning?: string;
+  error?: string;
+  upgrade?: boolean;
+};
+
+const LEVELS: { value: Level | ""; label: string }[] = [
+  { value: "", label: "Level: auto" },
+  { value: "school", label: "School" },
+  { value: "university", label: "University" },
+  { value: "competitive", label: "Competitive exam" },
+];
+
+let counter = 0;
+const uid = () => `m${Date.now()}-${counter++}`;
+
+export function Chat({ conversationId }: { conversationId?: string }) {
+  const { refreshConversations, refreshUsage, level, setLevel } = useApp();
+  const { docs, uploading, error: docError, clearError, upload } = useDocuments();
+  const [messages, setMessages] = useState<Msg[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(Boolean(conversationId));
+  const [menu, setMenu] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const convRef = useRef<string | null>(conversationId ?? null);
+  const abortRef = useRef<AbortController | null>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Load an existing conversation.
+  useEffect(() => {
+    if (!conversationId) return;
+    let alive = true;
+    api<StoredMessage[]>(`/conversations/${conversationId}/messages`)
+      .then((rows) => {
+        if (!alive) return;
+        setMessages(rows.map((m) => ({ id: m.id, role: m.role, content: m.content, sources: m.citations ?? [] })));
+      })
+      .catch((e) => {
+        if (alive) setMessages([{ id: uid(), role: "assistant", content: "", sources: [], error: e instanceof ApiError ? e.message : "Could not load this chat." }]);
+      })
+      .finally(() => alive && setLoadingHistory(false));
+    return () => { alive = false; };
+  }, [conversationId]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [messages]);
+
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+  }, [input]);
+
+  const patchLast = (fn: (m: Msg) => Msg) =>
+    setMessages((ms) => ms.map((m, i) => (i === ms.length - 1 ? fn(m) : m)));
+
+  const send = useCallback(async (text: string) => {
+    text = text.trim();
+    if (!text || busy) return;
+    setInput("");
+    setBusy(true);
+    setMessages((ms) => [...ms, { id: uid(), role: "user", content: text, sources: [] },
+      { id: uid(), role: "assistant", content: "", sources: [], streaming: true }]);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    let allSources: Source[] = [];
+    try {
+      for await (const ev of streamChat(
+        { message: text, conversation_id: convRef.current, document_ids: selected.length ? selected : null, level },
+        ctrl.signal,
+      )) {
+        if (ev.event === "meta") {
+          allSources = ev.data.sources;
+          if (!convRef.current) {
+            convRef.current = ev.data.conversation_id;
+            window.history.replaceState(null, "", `/c/${ev.data.conversation_id}`); // no remount: keeps the stream
+          }
+        } else if (ev.event === "token") {
+          patchLast((m) => ({ ...m, content: m.content + ev.data.text }));
+        } else if (ev.event === "done") {
+          patchLast((m) => ({ ...m, streaming: false, sources: ev.data.citations,
+            warning: ev.data.warning === "uncited" ? "This answer did not cite your documents. Treat it with caution." : undefined }));
+        } else if (ev.event === "error") {
+          patchLast((m) => ({ ...m, streaming: false, error: ev.data.message }));
+        }
+      }
+    } catch (e) {
+      const aborted = (e as Error).name === "AbortError";
+      patchLast((m) => ({ ...m, streaming: false,
+        error: aborted ? undefined : e instanceof ApiError ? e.message : "Something went wrong. Please try again.",
+        upgrade: e instanceof ApiError && e.upgrade }));
+    } finally {
+      patchLast((m) => (m.streaming ? { ...m, streaming: false } : m));
+      void allSources;
+      setBusy(false);
+      abortRef.current = null;
+      refreshConversations();
+      refreshUsage();
+    }
+  }, [busy, selected, level, refreshConversations, refreshUsage]);
+
+  const empty = messages.length === 0 && !loadingHistory;
+
+  const composer = (
+    <div className="mx-auto w-full max-w-3xl px-4">
+      <div className="relative">
+        {menu && (
+          <div className="absolute bottom-full left-0 z-10 mb-2 w-80 rounded-2xl border border-line bg-surface p-2 shadow-xl">
+            <button onClick={() => { fileRef.current?.click(); setMenu(false); }}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10">
+              <Paperclip className="size-4" /> Upload a file (PDF, DOCX, PPTX, TXT)
+            </button>
+            <p className="px-3 pb-1 pt-2 text-xs uppercase tracking-wide text-muted">Answer from</p>
+            <label className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-white/10">
+              <input type="radio" name="scope" checked={selected.length === 0} onChange={() => setSelected([])} /> All my documents
+            </label>
+            <div className="max-h-48 overflow-y-auto">
+              {docs.map((d) => (
+                <label key={d.id} className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm ${d.status === "ready" ? "cursor-pointer hover:bg-white/10" : "opacity-50"}`}>
+                  <input type="checkbox" disabled={d.status !== "ready"} checked={selected.includes(d.id)}
+                    onChange={(e) => setSelected((s) => (e.target.checked ? [...s, d.id] : s.filter((x) => x !== d.id)))} />
+                  <span className="truncate">{d.filename}</span>
+                  {isPending(d) && <Loader2 className="ml-auto size-3 animate-spin" />}
+                  {d.status === "failed" && <span className="ml-auto text-xs text-red-300">failed</span>}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="flex items-end gap-2 rounded-3xl bg-surface px-3 py-2.5">
+          <button onClick={() => setMenu((v) => !v)} aria-label="Attach or choose documents" aria-expanded={menu}
+            className="mb-0.5 rounded-full p-2 text-white hover:bg-white/10">
+            {uploading ? <Loader2 className="size-5 animate-spin" /> : <Plus className="size-5" />}
+          </button>
+          <textarea
+            ref={taRef}
+            rows={1}
+            dir="auto"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send(input);
+              }
+            }}
+            placeholder="Ask StudyGPT"
+            aria-label="Message"
+            maxLength={4000}
+            className="max-h-52 min-h-10 flex-1 resize-none bg-transparent py-2 text-[16px] leading-6 outline-none placeholder:text-muted"
+          />
+          {busy ? (
+            <button onClick={() => abortRef.current?.abort()} aria-label="Stop generating"
+              className="mb-0.5 rounded-full bg-white p-2.5 text-black"><Square className="size-4 fill-current" /></button>
+          ) : (
+            <button onClick={() => send(input)} disabled={!input.trim()} aria-label="Send message"
+              className="mb-0.5 rounded-full bg-white p-2.5 text-black transition disabled:bg-white/20 disabled:text-white/40">
+              <ArrowUp className="size-4" />
+            </button>
+          )}
+        </div>
+      </div>
+      {(selected.length > 0 || docError) && (
+        <p className="mt-2 px-2 text-xs text-muted">
+          {selected.length > 0 && <>Answering from {selected.length} selected document{selected.length > 1 ? "s" : ""}. </>}
+          {docError && <button onClick={clearError} className="text-red-300">{docError}</button>}
+        </p>
+      )}
+      <p className="py-3 text-center text-xs text-muted">StudyGPT can make mistakes. Check the cited sources for anything important.</p>
+      <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.txt"
+        onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) await upload(f); }} />
+    </div>
+  );
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex justify-end px-4 py-3">
+        <select aria-label="Study level" value={level ?? ""} onChange={(e) => setLevel((e.target.value || null) as Level | null)}
+          className="rounded-full border border-line bg-black px-3 py-1.5 text-sm outline-none hover:bg-white/10">
+          {LEVELS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+        </select>
+      </header>
+
+      {empty ? (
+        <div className="flex flex-1 flex-col items-center justify-center pb-24">
+          <h1 className="mb-8 px-4 text-center text-3xl font-medium">Where should we begin?</h1>
+          <div className="w-full">{composer}</div>
+          <div className="mt-2 flex flex-wrap justify-center gap-2 px-4">
+            {["What can you do?", "Summarize my notes", "Quiz me on my notes"].map((q) => (
+              <button key={q} onClick={() => send(q)} className="rounded-full border border-line px-4 py-2 text-sm hover:bg-white/10">{q}</button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex-1 overflow-y-auto" aria-live="polite">
+            <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-4">
+              {loadingHistory && <Loader2 className="mx-auto size-5 animate-spin text-muted" />}
+              {messages.map((m) => <Bubble key={m.id} m={m} />)}
+              <div ref={bottomRef} />
+            </div>
+          </div>
+          {composer}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Bubble({ m }: { m: Msg }) {
+  if (m.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <div dir="auto" className="max-w-[85%] whitespace-pre-wrap rounded-3xl bg-surface-2 px-5 py-2.5">{m.content}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <div className={m.streaming ? "caret" : ""}>
+        {m.content ? <Markdown text={m.content} sources={m.sources} /> : m.streaming ? <span className="text-muted">Thinking</span> : null}
+      </div>
+      {m.sources.length > 0 && (
+        <ul className="flex flex-wrap gap-2 pt-1" aria-label="Sources">
+          {m.sources.map((s) => (
+            <li key={s.n}>
+              <details className="group rounded-xl border border-line bg-surface/60 text-xs">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 hover:bg-white/10 rounded-xl">
+                  <FileText className="size-3.5 text-muted" />
+                  <span className="font-medium">[{s.n}]</span>
+                  <span className="max-w-48 truncate">{s.filename}{s.page ? ` · p.${s.page}` : ""}</span>
+                </summary>
+                {s.snippet && <p dir="auto" className="max-w-sm border-t border-line px-3 py-2 text-muted">{s.snippet}…</p>}
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+      {m.warning && <p className="text-sm text-amber-300">{m.warning}</p>}
+      {m.error && (
+        <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+          {m.error}{m.upgrade && " Upgrade options are coming soon."}
+        </p>
+      )}
+    </div>
+  );
+}

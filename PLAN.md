@@ -124,3 +124,10 @@ Goal: keep the assistant study-focused and protect the shared free-provider quot
 - Paddle eligibility and payout path for Pakistan-based sellers
 - Free-provider terms: commercial use and processing of student uploads
 - Local open model: hardware budget, or skip for MVP
+
+## Frontend (branch `frontend`)
+- **Built:** Next.js 16 + Tailwind 4 app in `frontend/`. ChatGPT-style layout: left sidebar (New chat, Documents, Summaries, Flashcards, Quizzes, chat history, plan usage meter, sign out), centered composer, streaming answers with Markdown and `[n]` citation chips plus expandable source cards, stop button, level picker (saved via `/me/preferences`), "+" menu to upload files and choose which documents to answer from, responsive sidebar drawer, RTL-aware text (`dir="auto"`). Documents page with upload and processing status.
+- **Auth:** email + one-time code via Supabase Auth (`signInWithOtp` / `verifyOtp`). Backend now also verifies ES256/RS256 tokens through a JWKS URL (HS256 still works), enforces issuer when set, and allows CORS only from configured origins. See `docs/AUTH.md`.
+- **Verified:** lint, typecheck and production build pass; backend suite 155 passed. A real ES256 token from a local Supabase stack was accepted by the backend (user auto-created, `/me/usage`, preferences, CORS preflight OK, tampered token 401). Pages serve over `next start`.
+- **Not verified:** the UI has not been opened in a browser (no screenshots, no click-through); streaming chat has only been exercised against the scripted fake on the backend, since no LLM key exists; the emailed 6-digit code was not seen end to end because the local stack's default template sends a link (template fix in `supabase/templates/magic_link.html`).
+- **Open:** Quiz, Flashcards and Summaries screens are placeholders (APIs exist); conversation rename/delete; document delete (no endpoint yet); billing/upgrade UI; cookie-based sessions (`@supabase/ssr`) hardening; frontend tests (component and e2e).

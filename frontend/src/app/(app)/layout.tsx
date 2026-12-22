@@ -1,0 +1,51 @@
+"use client";
+
+import { Loader2, PanelLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { AppProvider } from "@/components/AppContext";
+import { Sidebar } from "@/components/Sidebar";
+import { useAuth } from "@/lib/auth";
+
+export default function AppLayout({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const { session, loading } = useAuth();
+  // null = default (open on desktop, closed on mobile, decided by CSS); true/false = the student's choice.
+  const [open, setOpen] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!loading && !session) router.replace("/login");
+  }, [loading, session, router]);
+
+  if (loading || !session) {
+    return (
+      <div className="flex h-full items-center justify-center text-muted" role="status" aria-label="Loading">
+        <Loader2 className="size-6 animate-spin" />
+      </div>
+    );
+  }
+
+  const closeOnMobile = () => {
+    if (window.matchMedia("(max-width: 767px)").matches) setOpen(false);
+  };
+
+  return (
+    <AppProvider>
+      <div className="flex h-full">
+        {open === true && <div className="fixed inset-0 z-20 bg-black/60 md:hidden" onClick={() => setOpen(false)} aria-hidden />}
+        <aside className={`fixed inset-y-0 left-0 z-30 md:static md:z-auto ${open === true ? "" : open === false ? "hidden" : "hidden md:block"}`}>
+          <Sidebar onToggle={() => setOpen(false)} onNavigate={closeOnMobile} />
+        </aside>
+        <main className="relative flex min-w-0 flex-1 flex-col">
+          {open !== true && (
+            <button onClick={() => setOpen(true)} aria-label="Open sidebar"
+              className={`absolute left-3 top-3 z-10 rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white ${open === null ? "md:hidden" : ""}`}>
+              <PanelLeft className="size-5" />
+            </button>
+          )}
+          {children}
+        </main>
+      </div>
+    </AppProvider>
+  );
+}
