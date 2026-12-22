@@ -31,11 +31,12 @@ class Settings(BaseSettings):
     # Free LLM providers, tried in this order. Keys come from env only. Model names change often:
     # VERIFY each against the provider's current free-tier model list before relying on it.
     groq_api_key: str | None = None
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_reasoning_effort: str = "low"  # only sent for gpt-oss models
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
     openrouter_api_key: str | None = None
-    openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
+    openrouter_model: str = "google/gemma-4-31b-it:free"
     llm_cooldown_s: float = 60.0
     llm_first_token_timeout_s: float = 25.0
 

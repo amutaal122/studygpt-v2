@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.chat.prompt import BUSY, GREETING_REPLY, NOT_FOUND, build_messages, check_citations
+from app.chat.prompt import BUSY, GREETING_REPLY, NOT_FOUND, build_messages, canonical_citations, check_citations
 from app.chat.scope import is_greeting
 from app.config import Settings
 from app.entitlements import record_usage
@@ -168,7 +168,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                                 "partial": bool(partial), "message_id": mid}
                 return
 
-            answer = "".join(parts)
+            answer = canonical_citations("".join(parts))
             check = check_citations(answer, len(hits)) if mode == "sources" else check_citations("", 0)
             cited = [_source_info(n, hits[n - 1]) for n in check.used]
             if usage is None:

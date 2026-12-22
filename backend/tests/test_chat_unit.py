@@ -55,3 +55,11 @@ def test_retrieval_is_weak_rules():
     assert retrieval_is_weak(SearchResult([hit(sim=0.1)], 0.1), 0.35)  # low similarity, no keyword hit
     assert not retrieval_is_weak(SearchResult([hit(sim=0.6)], 0.6), 0.35)  # strong semantic match
     assert not retrieval_is_weak(SearchResult([hit(sim=0.1, matched=("vector", "fulltext"))], 0.1), 0.35)  # keyword hit
+
+
+def test_model_citation_variants_are_recognised_and_canonicalised():
+    from app.chat.prompt import canonical_citations, check_citations
+    text = "ATP is made here【1†L1-L3】 and there［2］, also 〔3〕 and plain [1]. Bad【9】."
+    chk = check_citations(text, 3)
+    assert chk.used == [1, 2, 3] and chk.invalid == [9]
+    assert canonical_citations(text) == "ATP is made here[1] and there[2], also [3] and plain [1]. Bad[9]."

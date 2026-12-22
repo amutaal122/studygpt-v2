@@ -2,6 +2,9 @@ import os
 import time
 
 os.environ.setdefault("STUDYGPT_JWT_SECRET", "test-secret-test-secret-1234567890")
+# Hermetic tests: a developer's local .env must never give tests real LLM keys (env vars beat .env).
+for _k in ("GROQ", "GEMINI", "OPENROUTER"):
+    os.environ[f"STUDYGPT_{_k}_API_KEY"] = ""
 
 import jwt
 import pytest

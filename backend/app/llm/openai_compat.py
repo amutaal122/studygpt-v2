@@ -10,8 +10,10 @@ from app.llm.base import ProviderError, Usage
 
 class OpenAICompatProvider:
     def __init__(self, name: str, base_url: str, api_key: str, model: str, *, stream_usage: bool = True,
-                 timeout: float = 60.0, transport: httpx.AsyncBaseTransport | None = None):
+                 timeout: float = 60.0, transport: httpx.AsyncBaseTransport | None = None,
+                 extra_body: dict | None = None):
         self.name, self.model = name, model
+        self._extra = extra_body or {}  # provider-specific request fields, e.g. reasoning_effort
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         self._stream_usage = stream_usage
@@ -19,7 +21,7 @@ class OpenAICompatProvider:
 
     async def stream(self, messages: list[dict], *, max_tokens: int, temperature: float) -> AsyncIterator[str | Usage]:
         body: dict = {"model": self.model, "messages": messages, "stream": True,
-                      "max_tokens": max_tokens, "temperature": temperature}
+                      "max_tokens": max_tokens, "temperature": temperature, **self._extra}
         if self._stream_usage:
             body["stream_options"] = {"include_usage": True}
         try:
