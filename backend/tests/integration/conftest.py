@@ -1,0 +1,63 @@
+"""Integration tests against a real Postgres + pgvector (docker compose up -d db redis).
+
+Skipped automatically when Postgres is unreachable. Uses a throwaway database `studygpt_test`,
+never the dev database.
+"""
+
+import asyncio
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import asyncpg
+import pytest
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+ADMIN_DSN = os.environ.get("STUDYGPT_TEST_ADMIN_DSN", "postgresql://studygpt:studygpt@localhost:5432/postgres")
+TEST_DB = "studygpt_test"
+TEST_URL = f"postgresql+asyncpg://studygpt:studygpt@localhost:5432/{TEST_DB}"
+BACKEND = Path(__file__).resolve().parents[2]
+
+
+async def _recreate_db() -> None:
+    conn = await asyncpg.connect(ADMIN_DSN, timeout=3)
+    try:
+        await conn.execute(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)")
+        await conn.execute(f"CREATE DATABASE {TEST_DB}")
+    finally:
+        await conn.close()
+
+
+def alembic(*args: str) -> subprocess.CompletedProcess:
+    env = {**os.environ, "STUDYGPT_DATABASE_URL": TEST_URL}
+    return subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env,
+                          capture_output=True, text=True, timeout=120)
+
+
+@pytest.fixture(scope="session")
+def pg_database():
+    try:
+        asyncio.run(_recreate_db())
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"Postgres not reachable ({e!s}); run `docker compose up -d db redis`")
+    result = alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    return TEST_URL
+
+
+@pytest_asyncio.fixture
+async def pg_sessionmaker(pg_database):
+    engine = create_async_engine(pg_database, poolclass=NullPool)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    # clean tables between tests, keep schema
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql("TRUNCATE chunks, documents, usage_ledger, subscriptions, users, plans CASCADE")
+    from app.seed import seed_plans
+
+    async with maker() as s:
+        await seed_plans(s)
+    yield maker
+    await engine.dispose()
