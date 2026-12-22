@@ -29,7 +29,7 @@ async def ingest_document(session: AsyncSession, document_id: str, embedder: Emb
         texts = [c.text for c in chunks]
         vectors: list[list[float]] = []
         for i in range(0, len(texts), _EMBED_BATCH):
-            vectors.extend(await anyio.to_thread.run_sync(embedder.embed, texts[i:i + _EMBED_BATCH]))
+            vectors.extend(await anyio.to_thread.run_sync(embedder.embed_documents, texts[i:i + _EMBED_BATCH]))
 
         await session.execute(delete(Chunk).where(Chunk.document_id == doc.id))
         session.add_all(

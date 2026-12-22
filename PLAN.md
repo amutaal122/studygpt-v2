@@ -63,7 +63,7 @@ Also: monthly + yearly billing, optional one-time "exam pass", free-tier abuse l
 
 ## Phases
 1. **Foundation:** auth, scaffold, plans/ledger schema, entitlement middleware, upload (type + size validation), parse/chunk/embed pipeline
-2. **Chat with sources:** RAG, streaming, citations to page/slide, plus scope guard (below)
+2. **Chat with sources:** RAG, streaming, citations to page/slide, plus scope guard (below). Retrieval groundwork is already built: hybrid search (`GET /search`, pgvector + full-text, RRF fusion) returning page/slide citations and a `top_similarity` score to support "refuse if retrieval is weak"; plus a multilingual retrieval eval (`backend/evals`) to choose the embedding model (BGE-M3 vs EmbeddingGemma 2, see RESEARCH.md).
 2.5. **Billing:** checkout, webhooks, customer portal, usage meter, upgrade flows
 3. **Summarizer:** per-doc and multi-doc summaries, study guide
 4. **Flashcards:** generation, SM-2 spaced repetition, edit/review
@@ -82,6 +82,23 @@ Goal: keep the assistant study-focused and protect the shared free-provider quot
 - **System prompt:** defines the study-assistant role; declines politely and offers a study alternative (e.g. "I can quiz you on your notes").
 - **Limits:** off-topic and abusive use counts against the user's quota; repeated abuse is rate-limited.
 - **Eval cases:** greetings, concept questions with no upload, homework help vs cheating requests, prompt injection in messages and uploaded documents ("ignore your rules").
+
+## Content scope and tutor style (draft, from owner notes, to confirm)
+**Subjects the tutor should handle well (AI/ML/engineering track):**
+- Libraries: PyTorch, JAX, Transformers, tokenizers, SentencePiece, Datasets, Accelerate, DeepSpeed, Weights & Biases, vLLM
+- Frameworks: Hugging Face Transformers, PyTorch Lightning, Keras, TensorFlow, JAX/Flax, Megatron-LM, DeepSpeed, TRL, LangChain, LlamaIndex, Django, Flask, FastAPI, Node, React, TypeScript
+- Concepts: Transformers pipeline, PEFT, RAG, tokenization, LSTM, GRU, bidirectional RNNs, multi-agent systems, serving with vLLM
+- These are study topics, not a change to this project's own stack (FastAPI + Next.js + Postgres/pgvector).
+
+**Reference sources (official docs) for a curated knowledge base:** Hugging Face Transformers, PEFT and TRL docs; LangChain Python docs; LlamaIndex docs; FastAPI tutorial; vLLM docs; FAISS, Qdrant and Chroma docs.
+- Refreshed daily by a scheduled job (re-fetch, diff by content hash, re-embed only changed pages).
+- Check each site's terms and robots.txt before crawling; store source URL and fetch date with every chunk so answers can cite them.
+
+**Tutor response style:**
+- Responsive: stream tokens; short first answer, then depth on request.
+- Easy to understand: plain language, step by step, one worked example, then the precise definition.
+- Strict: answer only from the user's sources or the curated docs, always cite, say "not found in the sources" when retrieval is weak (uses `top_similarity` from `/search`); never guess versions or APIs.
+- Output format like ChatGPT: Markdown with headings, bullets, code blocks with language tags, math where needed.
 
 ## Cross-cutting
 - Eval: golden question set per feature, run before model changes

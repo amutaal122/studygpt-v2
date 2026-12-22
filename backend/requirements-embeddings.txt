@@ -1,0 +1,6 @@
+# Optional: real semantic embeddings (BGE-M3, EmbeddingGemma). Large: torch + model downloads.
+# Versions resolved by pip on Python 3.14 (wheels available); not yet verified end to end.
+-r requirements.txt
+sentence-transformers==6.3.0
+torch==2.16.0
+transformers==5.27.1

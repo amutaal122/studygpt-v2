@@ -1,0 +1,34 @@
+{
+  "_note": "Small smoke set (English, Urdu, Arabic, cross-lingual). Urdu/Arabic text was machine-written: have a native speaker review before trusting small score differences. Grow this set (#12) before choosing a model for production.",
+  "passages": [
+    {"id": "p1", "lang": "en", "topic": "photosynthesis", "text": "Photosynthesis is the process by which plants use sunlight, water and carbon dioxide to make glucose and release oxygen."},
+    {"id": "p2", "lang": "en", "topic": "newton", "text": "Newton's second law states that the force acting on an object equals its mass multiplied by its acceleration."},
+    {"id": "p3", "lang": "en", "topic": "mitochondria", "text": "Mitochondria are organelles that produce most of the cell's ATP through cellular respiration."},
+    {"id": "p4", "lang": "en", "topic": "mughal", "text": "The Mughal Empire was founded by Babur in 1526 after his victory at the First Battle of Panipat."},
+    {"id": "p5", "lang": "en", "topic": "economics", "text": "According to supply and demand, when demand for a product exceeds its supply, the price tends to rise."},
+    {"id": "p6", "lang": "ur", "topic": "photosynthesis", "text": "ضیائی تالیف وہ عمل ہے جس میں پودے سورج کی روشنی، پانی اور کاربن ڈائی آکسائیڈ سے گلوکوز بناتے ہیں اور آکسیجن خارج کرتے ہیں۔"},
+    {"id": "p7", "lang": "ur", "topic": "newton", "text": "نیوٹن کے دوسرے قانون کے مطابق کسی جسم پر لگنے والی قوت اس کی کمیت اور اسراع کے حاصل ضرب کے برابر ہوتی ہے۔"},
+    {"id": "p8", "lang": "ur", "topic": "pakistan", "text": "پاکستان کا دارالحکومت اسلام آباد ہے جبکہ سب سے بڑا شہر کراچی ہے۔"},
+    {"id": "p9", "lang": "ar", "topic": "photosynthesis", "text": "التمثيل الضوئي هو العملية التي تحول بها النباتات ضوء الشمس والماء وثاني أكسيد الكربون إلى غلوكوز وأكسجين."},
+    {"id": "p10", "lang": "ar", "topic": "mitochondria", "text": "الميتوكوندريا عضيات تنتج معظم طاقة الخلية على شكل ATP."},
+    {"id": "p11", "lang": "ar", "topic": "abbasid", "text": "تأسست الدولة العباسية عام 750 ميلادية، وكانت بغداد عاصمتها."},
+    {"id": "p12", "lang": "en", "topic": "binary_search", "text": "Binary search finds an item in a sorted array in O(log n) time by repeatedly halving the search range."}
+  ],
+  "queries": [
+    {"id": "q1", "lang": "en", "topic": "photosynthesis", "text": "How do plants make glucose using sunlight?"},
+    {"id": "q2", "lang": "en", "topic": "newton", "text": "What does Newton's second law say?"},
+    {"id": "q3", "lang": "en", "topic": "mitochondria", "text": "Which organelle makes ATP?"},
+    {"id": "q4", "lang": "en", "topic": "mughal", "text": "Who founded the Mughal Empire?"},
+    {"id": "q5", "lang": "en", "topic": "economics", "text": "Why do prices go up when many people want a product?"},
+    {"id": "q6", "lang": "en", "topic": "binary_search", "text": "How can I search a sorted list quickly?"},
+    {"id": "q7", "lang": "ur", "topic": "photosynthesis", "text": "پودے سورج کی روشنی سے خوراک کیسے بناتے ہیں؟"},
+    {"id": "q8", "lang": "ur", "topic": "newton", "text": "نیوٹن کا دوسرا قانون کیا کہتا ہے؟"},
+    {"id": "q9", "lang": "ur", "topic": "pakistan", "text": "پاکستان کا دارالحکومت کون سا ہے؟"},
+    {"id": "q10", "lang": "ur", "topic": "mitochondria", "text": "خلیے میں توانائی کون سا حصہ بناتا ہے؟"},
+    {"id": "q11", "lang": "ar", "topic": "photosynthesis", "text": "كيف تصنع النباتات غذاءها من ضوء الشمس؟"},
+    {"id": "q12", "lang": "ar", "topic": "abbasid", "text": "ما هي عاصمة الدولة العباسية؟"},
+    {"id": "q13", "lang": "ar", "topic": "mitochondria", "text": "أي عضية تنتج الطاقة في الخلية؟"},
+    {"id": "q14", "lang": "en", "topic": "pakistan", "text": "What is the capital of Pakistan?"},
+    {"id": "q15", "lang": "en", "topic": "abbasid", "text": "When was the Abbasid state founded?"}
+  ]
+}
