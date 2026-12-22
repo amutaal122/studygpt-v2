@@ -22,6 +22,25 @@ class Settings(BaseSettings):
     chunk_max_chars: int = 1500
     ingestion_mode: str = "celery"  # "celery" | "off"
 
+    # Free LLM providers, tried in this order. Keys come from env only. Model names change often:
+    # VERIFY each against the provider's current free-tier model list before relying on it.
+    groq_api_key: str | None = None
+    groq_model: str = "llama-3.3-70b-versatile"
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
+    llm_cooldown_s: float = 60.0
+    llm_first_token_timeout_s: float = 25.0
+
+    # Chat behaviour
+    chat_top_k: int = 6
+    chat_history_messages: int = 6
+    chat_max_tokens: int = 1024
+    # Below this best cosine similarity (and no keyword hit) the tutor refuses instead of guessing.
+    # UNCALIBRATED default: tune with the retrieval eval (#12) for the chosen embedding model.
+    chat_min_similarity: float = 0.35
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,0 +1,57 @@
+"""Streaming client for OpenAI-compatible chat endpoints (Groq, OpenRouter, Gemini's compat endpoint)."""
+
+import json
+from collections.abc import AsyncIterator
+
+import httpx
+
+from app.llm.base import ProviderError, Usage
+
+
+class OpenAICompatProvider:
+    def __init__(self, name: str, base_url: str, api_key: str, model: str, *, stream_usage: bool = True,
+                 timeout: float = 60.0, transport: httpx.AsyncBaseTransport | None = None):
+        self.name, self.model = name, model
+        self._url = base_url.rstrip("/") + "/chat/completions"
+        self._headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+        self._stream_usage = stream_usage
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0), transport=transport)
+
+    async def stream(self, messages: list[dict], *, max_tokens: int, temperature: float) -> AsyncIterator[str | Usage]:
+        body: dict = {"model": self.model, "messages": messages, "stream": True,
+                      "max_tokens": max_tokens, "temperature": temperature}
+        if self._stream_usage:
+            body["stream_options"] = {"include_usage": True}
+        try:
+            async with self._client.stream("POST", self._url, headers=self._headers, json=body) as resp:
+                if resp.status_code != 200:
+                    await resp.aread()
+                    retryable = resp.status_code in (408, 409, 425, 429) or resp.status_code >= 500
+                    # Never include the response body in the message: it may echo request content.
+                    raise ProviderError(f"{self.name} returned HTTP {resp.status_code}", retryable, resp.status_code)
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        return
+                    try:
+                        data = json.loads(payload)
+                    except json.JSONDecodeError:
+                        continue
+                    if data.get("error"):
+                        raise ProviderError(f"{self.name} stream error", retryable=True)
+                    for choice in data.get("choices") or []:
+                        text = (choice.get("delta") or {}).get("content")
+                        if text:
+                            yield text
+                    if data.get("usage"):
+                        u = data["usage"]
+                        yield Usage(int(u.get("prompt_tokens", 0)), int(u.get("completion_tokens", 0)))
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"{self.name} timed out", retryable=True) from e
+        except httpx.TransportError as e:
+            raise ProviderError(f"{self.name} connection failed: {type(e).__name__}", retryable=True) from e
+
+    async def aclose(self) -> None:
+        await self._client.aclose()

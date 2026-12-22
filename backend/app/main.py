@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.db import get_sessionmaker
-from app.routers import documents, me, search
+from app.routers import chat, documents, me, search
 from app.seed import seed_plans
 
 
@@ -18,6 +18,7 @@ app = FastAPI(title="StudyGPT v2", lifespan=lifespan)
 app.include_router(me.router)
 app.include_router(documents.router)
 app.include_router(search.router)
+app.include_router(chat.router)
 
 
 @app.get("/health")
