@@ -70,6 +70,8 @@ Also: monthly + yearly billing, optional one-time "exam pass", free-tier abuse l
 3. **Summarizer:** per-doc and multi-doc summaries, study guide
 4. **Flashcards:** generation, SM-2 spaced repetition, edit/review
 5. **Quizzes:** MCQ, T/F, short answer, explanations, scoring, weak-topic tracking
+   - **Built (branch `quiz-mode`, tested with a scripted fake LLM, no real provider called yet):** `POST /quizzes` generates from the student's processed documents; every question must cite a source and carry a verbatim quote that is checked against that chunk, so invented questions are dropped (one retry tops up the shortfall, 502 if under half survive); MCQ option order randomised server-side; answers hidden until `POST /quizzes/{id}/submit`; MCQ/TF graded exactly, short answers graded by the LLM (student text treated as data; stays "pending" and out of the score if the LLM is down); per-topic results, `GET /quizzes/weak-topics` across attempts, attempt history, owner-only access; quota applies to generation and LLM grading only.
+   - **Open:** real-provider JSON reliability is unmeasured (needs free keys); no timed mode, no retake-only-wrong, no regrade endpoint for pending short answers; chunk selection is evenly spaced, not topic-aware; no frontend.
 6. **Level adaptation:** school / university / competitive modes
 7. **Notes editor:** block editor with AI rewrite/expand/explain
 8. **Later:** audio overviews, mind maps, past-paper mode, sharing, PWA

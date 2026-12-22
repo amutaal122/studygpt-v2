@@ -1,0 +1,195 @@
+﻿import logging
+from collections import defaultdict
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user
+from app.db import get_session
+from app.entitlements import ensure_feature, ensure_quota, record_usage, require_feature
+from app.llm.base import AllProvidersUnavailable, ProviderError
+from app.llm.router import LLMRouter
+from app.models import Quiz, QuizAnswer, QuizAttempt, QuizQuestion, User
+from app.quiz.generate import NoContent, QuizGenerationFailed, generate_quiz
+from app.quiz.grade import Grade, correct_answer_text, grade_auto, grade_short_batch
+from app.routers.chat import get_llm_router
+
+log = logging.getLogger("studygpt.quiz")
+router = APIRouter(prefix="/quizzes", tags=["quizzes"])
+
+WEAK_BELOW = 0.6  # accuracy under this marks a topic as weak
+
+
+class QuizRequest(BaseModel):
+    document_ids: list[str] | None = Field(default=None, max_length=20)
+    n_questions: int = Field(default=5, ge=1, le=20)
+    types: list[Literal["mcq", "tf", "short"]] = Field(default_factory=lambda: ["mcq", "tf"], min_length=1, max_length=3)
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+
+
+class AnswerIn(BaseModel):
+    question_id: str
+    response: str = Field(default="", max_length=2000)  # mcq: option index "0".."3"; tf: "true"/"false"; short: text
+
+
+class SubmitRequest(BaseModel):
+    answers: list[AnswerIn] = Field(max_length=50)
+
+
+def _public_question(q: QuizQuestion) -> dict:
+    """What the student sees BEFORE submitting: no answer, explanation or source quote."""
+    return {"id": q.id, "ordinal": q.ordinal, "type": q.type, "question": q.question,
+            "options": q.options, "topic": q.topic}
+
+
+def _quiz_out(quiz: Quiz, questions: list[QuizQuestion]) -> dict:
+    return {"id": quiz.id, "title": quiz.title, "difficulty": quiz.difficulty, "requested": quiz.requested,
+            "count": len(questions), "created_at": quiz.created_at,
+            "questions": [_public_question(q) for q in sorted(questions, key=lambda x: x.ordinal)]}
+
+
+async def _owned_quiz(session: AsyncSession, user: User, quiz_id: str) -> Quiz:
+    quiz = await session.get(Quiz, quiz_id)
+    if quiz is None or quiz.user_id != user.id:  # same 404 for missing and foreign
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Quiz not found")
+    return quiz
+
+
+async def _questions(session: AsyncSession, quiz_id: str) -> list[QuizQuestion]:
+    rows = await session.execute(select(QuizQuestion).where(QuizQuestion.quiz_id == quiz_id)
+                                 .order_by(QuizQuestion.ordinal))
+    return list(rows.scalars().all())
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_quiz(req: QuizRequest, user: User = Depends(require_feature("quiz")),
+                      session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+    """Generate a quiz from the student's processed documents. Answers are not returned here."""
+    try:
+        quiz, questions = await generate_quiz(session, user.id, llm, document_ids=req.document_ids,
+                                              n_questions=req.n_questions, types=list(dict.fromkeys(req.types)),
+                                              difficulty=req.difficulty)
+    except NoContent:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "No processed document content to build a quiz from. Upload a document and wait "
+                            "until it is ready.")
+    except AllProvidersUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The AI service is busy. Please try again in a minute.")
+    except QuizGenerationFailed as e:
+        log.warning("quiz generation failed: %s", e)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not generate reliable questions from this content. "
+                                                         "Try again or choose a different document.")
+    return _quiz_out(quiz, questions)
+
+
+@router.get("")
+async def list_quizzes(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    rows = await session.execute(select(Quiz).where(Quiz.user_id == user.id).order_by(Quiz.created_at.desc()).limit(100))
+    return [{"id": q.id, "title": q.title, "difficulty": q.difficulty, "created_at": q.created_at}
+            for q in rows.scalars().all()]
+
+
+@router.get("/weak-topics")
+async def weak_topics(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    """Topics the student keeps getting wrong, across all their graded answers (weakest first)."""
+    rows = (await session.execute(
+        select(QuizQuestion.topic, QuizAnswer.correct)
+        .join(QuizQuestion, QuizQuestion.id == QuizAnswer.question_id)
+        .join(QuizAttempt, QuizAttempt.id == QuizAnswer.attempt_id)
+        .where(QuizAttempt.user_id == user.id, QuizAnswer.correct.is_not(None)).limit(10000)
+    )).all()
+    agg: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for topic, correct in rows:
+        agg[topic][1] += 1
+        agg[topic][0] += int(bool(correct))
+    out = [{"topic": t, "correct": c, "total": n, "accuracy": round(c / n, 3), "weak": c / n < WEAK_BELOW}
+           for t, (c, n) in agg.items()]
+    return sorted(out, key=lambda x: (x["accuracy"], -x["total"]))
+
+
+@router.get("/{quiz_id}")
+async def get_quiz(quiz_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    quiz = await _owned_quiz(session, user, quiz_id)
+    return _quiz_out(quiz, await _questions(session, quiz.id))
+
+
+@router.get("/{quiz_id}/attempts")
+async def list_attempts(quiz_id: str, user: User = Depends(get_current_user),
+                        session: AsyncSession = Depends(get_session)):
+    quiz = await _owned_quiz(session, user, quiz_id)
+    rows = await session.execute(select(QuizAttempt).where(QuizAttempt.quiz_id == quiz.id)
+                                 .order_by(QuizAttempt.created_at.desc()))
+    return [{"id": a.id, "score": a.score, "graded": a.graded, "total": a.total, "created_at": a.created_at}
+            for a in rows.scalars().all()]
+
+
+@router.post("/{quiz_id}/submit")
+async def submit(quiz_id: str, req: SubmitRequest, user: User = Depends(get_current_user),
+                 session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+    """Grade a full attempt. Unanswered questions count as wrong. Short answers need the LLM; if it is
+    unavailable they are returned as ungraded ('pending') and excluded from the score."""
+    quiz = await _owned_quiz(session, user, quiz_id)
+    questions = await _questions(session, quiz.id)
+    by_id = {q.id: q for q in questions}
+    given: dict[str, str] = {}
+    for a in req.answers:
+        if a.question_id not in by_id:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Answer for a question that is not in this quiz")
+        if a.question_id in given:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Duplicate answer for the same question")
+        given[a.question_id] = a.response
+
+    grades: dict[str, Grade] = {}
+    short_items = []
+    for q in questions:
+        resp = given.get(q.id, "")
+        if q.type == "short":
+            if resp.strip():
+                short_items.append((q, resp))
+            else:
+                grades[q.id] = Grade(False, "No answer given.", "auto")
+        else:
+            grades[q.id] = grade_auto(q, resp)
+
+    if short_items:
+        ensure_feature(user, "quiz")
+        await ensure_quota(session, user)  # only LLM grading needs quota; MCQ/TF submits never fail on it
+        try:
+            llm_grades, comp = await grade_short_batch(llm, short_items)
+            if comp is not None:
+                await record_usage(session, user.id, "quiz", comp.model, comp.usage.tokens_in, comp.usage.tokens_out)
+        except (AllProvidersUnavailable, ProviderError):
+            llm_grades = {}
+        for q, _ in short_items:
+            grades[q.id] = llm_grades.get(q.id) or Grade(None, "Could not be graded right now. Try again later.", "pending")
+
+    graded = [g for g in grades.values() if g.correct is not None]
+    attempt = QuizAttempt(quiz_id=quiz.id, user_id=user.id, score=sum(1 for g in graded if g.correct),
+                          graded=len(graded), total=len(questions))
+    session.add(attempt)
+    await session.flush()
+    session.add_all(QuizAnswer(attempt_id=attempt.id, question_id=q.id, response=given.get(q.id, ""),
+                               correct=grades[q.id].correct, feedback=grades[q.id].feedback,
+                               graded_by=grades[q.id].graded_by) for q in questions)
+    await session.commit()
+
+    topics: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    results = []
+    for q in questions:
+        g = grades[q.id]
+        if g.correct is not None:
+            topics[q.topic][1] += 1
+            topics[q.topic][0] += int(g.correct)
+        results.append({"question_id": q.id, "ordinal": q.ordinal, "type": q.type, "question": q.question,
+                        "options": q.options, "your_response": given.get(q.id, ""), "correct": g.correct,
+                        "correct_answer": correct_answer_text(q), "explanation": q.explanation,
+                        "feedback": g.feedback, "graded_by": g.graded_by, "topic": q.topic, "source": q.source})
+    by_topic = [{"topic": t, "correct": c, "total": n, "accuracy": round(c / n, 3)} for t, (c, n) in topics.items()]
+    return {"attempt_id": attempt.id, "quiz_id": quiz.id, "score": attempt.score, "graded": attempt.graded,
+            "total": attempt.total, "pending": attempt.total - attempt.graded,
+            "percentage": round(100 * attempt.score / attempt.graded, 1) if attempt.graded else None,
+            "results": results, "by_topic": sorted(by_topic, key=lambda x: x["accuracy"]),
+            "weak_topics": [t["topic"] for t in by_topic if t["accuracy"] < WEAK_BELOW]}

@@ -29,6 +29,24 @@ class FakeProvider:
             yield self.usage
 
 
+class ScriptedProvider:
+    """Returns one scripted full response per call (the last one repeats). Records every prompt it receives."""
+
+    def __init__(self, responses: list[str], name="scripted", model="m1", fail_on_call: set[int] | None = None):
+        self.name, self.model = name, model
+        self.responses, self.fail_on_call = responses, fail_on_call or set()
+        self.calls = 0
+        self.prompts: list[list[dict]] = []
+
+    async def stream(self, messages, *, max_tokens, temperature):
+        self.prompts.append(messages)
+        i = self.calls
+        self.calls += 1
+        if i in self.fail_on_call:
+            raise ProviderError("scripted failure", retryable=True, status=503)
+        yield self.responses[min(i, len(self.responses) - 1)]
+
+
 class Clock:
     def __init__(self):
         self.t = 1000.0

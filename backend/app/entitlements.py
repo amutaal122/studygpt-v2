@@ -42,18 +42,27 @@ async def requests_today(session: AsyncSession, user_id: str) -> int:
     return int((await session.execute(q)).scalar_one())
 
 
+async def ensure_quota(session: AsyncSession, user: User) -> None:
+    """Raise 429 if the monthly token cap or the daily request cap is used up."""
+    if await tokens_used_this_month(session, user.id) >= user.plan.monthly_token_cap:
+        raise _upgrade("Monthly token limit reached", status.HTTP_429_TOO_MANY_REQUESTS)
+    if await requests_today(session, user.id) >= user.plan.daily_request_cap:
+        raise _upgrade("Daily request limit reached", status.HTTP_429_TOO_MANY_REQUESTS)
+
+
+def ensure_feature(user: User, feature: str) -> None:
+    if feature not in user.plan.features:
+        raise _upgrade(f"'{feature}' is not included in the {user.plan.name} plan")
+
+
 def require_feature(feature: str):
     """Dependency: plan includes the feature, monthly token cap and daily request cap not exceeded."""
 
     async def _dep(
         user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
     ) -> User:
-        if feature not in user.plan.features:
-            raise _upgrade(f"'{feature}' is not included in the {user.plan.name} plan")
-        if await tokens_used_this_month(session, user.id) >= user.plan.monthly_token_cap:
-            raise _upgrade("Monthly token limit reached", status.HTTP_429_TOO_MANY_REQUESTS)
-        if await requests_today(session, user.id) >= user.plan.daily_request_cap:
-            raise _upgrade("Daily request limit reached", status.HTTP_429_TOO_MANY_REQUESTS)
+        ensure_feature(user, feature)
+        await ensure_quota(session, user)
         return user
 
     return _dep
