@@ -1,0 +1,99 @@
+# StudyGPT v2 — Project Plan
+
+## Product
+A source-grounded study workspace for all types of students. Students upload material (PDF, DOC, PPT, TXT); chat, summaries, flashcards and quizzes answer from that material with citations (NotebookLM-style). Notion AI-style notes editing comes later. Free and multi-tier premium plans, metered by tokens and feature access.
+
+References: NotebookLM, Notion AI.
+
+## Decisions made
+- Platform: web app first (PWA later)
+- Audience: all students (school, university, competitive exams) via level/subject modes
+- AI: free models only (Groq, Gemini, OpenRouter `:free`, Cerebras, Mistral, optional local open model) behind a provider-agnostic router with fallback; no paid fallback for MVP/beta; BYO API key for power users
+- Constraint: solo, no deadline, phased delivery
+- Monetization: free plan + multiple premium tiers
+
+## Architecture
+| Layer | Choice |
+|---|---|
+| Frontend | Next.js + TypeScript, Tailwind, streaming chat UI |
+| Backend | FastAPI (async), Pydantic at all boundaries |
+| DB | Postgres + pgvector (Supabase fits), SQLAlchemy + Alembic |
+| Jobs | Celery + Redis (parse, chunk, embed) |
+| Storage | Object storage for uploads (Supabase Storage or S3) |
+| Parsing | PyMuPDF, python-docx, python-pptx, TXT, OCR fallback for scanned PDFs |
+| Embeddings | Open-source (bge/e5) via sentence-transformers |
+| LLM | Router over free/cheap providers (Gemini Flash, Groq, OpenRouter) with fallback, caching, per-user limits |
+| Auth | Supabase Auth or similar |
+| Billing | Stripe (or regional alternative), webhook-driven |
+
+Main risk: free-tier LLMs rate-limit and change without notice, and quotas are per account, not per user, so all users share one pool.
+
+Free-only mitigations (from day one):
+- Multi-provider fallback chain with circuit breakers
+- Cache summaries, flashcards and quizzes once per document, reuse across users
+- Request queue with a "busy, retry shortly" state when all providers are limited
+- Optional small local open model (Ollama or vLLM) for unlimited, lower-quality capacity
+- BYO API key so power users use their own quota
+- Never rotate accounts or keys to evade limits (terms violation, ban risk)
+- Verify each provider's commercial-use and data-retention terms before routing student documents
+
+Revisit adding a paid model after beta shows real usage and cost.
+
+## Plans (draft, tune after cost research)
+| | Free | Plus | Pro | Max / Team |
+|---|---|---|---|---|
+| Target | Trying it out | Regular student | Heavy exam prep | Power users, groups |
+| Monthly tokens | Small | Medium | Large | Highest / pooled |
+| Uploads | Few docs, ~10 MB | More docs, ~25 MB | ~50 MB, OCR | Highest |
+| Chat | Cheap models, daily cap | Better models | Best models, long context | Best, priority |
+| Quiz/flashcards | Limited per day | Higher | Fair-use unlimited | Fair-use unlimited |
+| Extras | — | SR stats | Notes AI, exports, audio | Shared workspaces, admin |
+
+With free-only models, paid tiers differentiate on higher per-user quotas, larger files and features (notes AI, exports, audio, shared workspaces), not on better models. The sum of per-user caps must stay under total free-provider capacity. Token numbers are to be tuned after beta.
+
+Also: monthly + yearly billing, optional one-time "exam pass", free-tier abuse limits (email verification, device/signup limits).
+
+## Metering design
+- `plans`: limits as data (tokens, storage, file size, allowed models, feature flags)
+- `subscriptions`, `usage_ledger` (user, feature, model, tokens in/out, cost)
+- FastAPI entitlement dependency: checks plan, feature flag, quota before any costly call; returns 402/429 with upgrade prompt
+- Model routing by plan
+- Usage meter + upgrade flow in UI
+- Track real cost per free and paid user before fixing prices
+
+## Phases
+1. **Foundation:** auth, scaffold, plans/ledger schema, entitlement middleware, upload (type + size validation), parse/chunk/embed pipeline
+2. **Chat with sources:** RAG, streaming, citations to page/slide, plus scope guard (below)
+2.5. **Billing:** checkout, webhooks, customer portal, usage meter, upgrade flows
+3. **Summarizer:** per-doc and multi-doc summaries, study guide
+4. **Flashcards:** generation, SM-2 spaced repetition, edit/review
+5. **Quizzes:** MCQ, T/F, short answer, explanations, scoring, weak-topic tracking
+6. **Level adaptation:** school / university / competitive modes
+7. **Notes editor:** block editor with AI rewrite/expand/explain
+8. **Later:** audio overviews, mind maps, past-paper mode, sharing, PWA
+
+Every feature phase ships with its own quota and plan gating.
+
+## Scope guard (off-topic handling, soft mode)
+Goal: keep the assistant study-focused and protect the shared free-provider quota.
+- **Intent check first:** a cheap rule-based or small-model classifier labels each message: study (answer), study-adjacent (answer), greeting/app help (short reply), off-topic (decline), unsafe (decline).
+- **Soft mode (default, configurable):** allow study tips, exam stress, career advice for students and quick general-knowledge questions. Decline clearly unrelated requests (celebrity gossip, unrelated coding, personal writing).
+- **Grounding guard:** in source chat, if retrieval finds nothing relevant, reply "I can't find that in your sources" instead of answering from general knowledge.
+- **System prompt:** defines the study-assistant role; declines politely and offers a study alternative (e.g. "I can quiz you on your notes").
+- **Limits:** off-topic and abusive use counts against the user's quota; repeated abuse is rate-limited.
+- **Eval cases:** greetings, concept questions with no upload, homework help vs cheating requests, prompt injection in messages and uploaded documents ("ignore your rules").
+
+## Cross-cutting
+- Eval: golden question set per feature, run before model changes
+- Observability: structured logs, token + cost tracking per user
+- Security: uploaded docs are untrusted (prompt injection); per-user storage and rate limits
+- Pin exact dependency versions; no secrets in code
+
+## Open decisions
+- Number of paid tiers (2, 3 or 4)
+- Single or regional currency pricing
+- Billing provider availability in your country
+- Notes editor before quizzes, or stay at phase 7
+- Paddle eligibility and payout path for Pakistan-based sellers
+- Free-provider terms: commercial use and processing of student uploads
+- Local open model: hardware budget, or skip for MVP
