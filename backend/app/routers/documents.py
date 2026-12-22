@@ -1,0 +1,78 @@
+import hashlib
+import re
+from pathlib import Path
+
+import anyio
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user
+from app.config import Settings, get_settings
+from app.db import get_session
+from app.entitlements import check_upload_allowed
+from app.models import Document, User
+from app.schemas import DocumentOut
+
+router = APIRouter(prefix="/documents", tags=["documents"])
+
+_CHUNK = 1024 * 1024
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]")
+
+
+def _clean_filename(name: str) -> str:
+    base = Path(name).name  # strip any path components
+    return _SAFE_NAME.sub("_", base)[:200] or "upload"
+
+
+@router.post("", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
+async def upload_document(
+    file: UploadFile,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    filename = _clean_filename(file.filename or "upload")
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in settings.allowed_extensions:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            f"Unsupported file type. Allowed: {', '.join(settings.allowed_extensions)}",
+        )
+
+    # Read in chunks and stop as soon as the plan's size limit is exceeded.
+    limit = user.plan.max_file_mb * 1024 * 1024
+    data = bytearray()
+    while chunk := await file.read(_CHUNK):
+        data.extend(chunk)
+        if len(data) > limit:
+            await check_upload_allowed(session, user, len(data))  # raises 402
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empty file")
+    await check_upload_allowed(session, user, len(data))
+
+    digest = hashlib.sha256(data).hexdigest()
+    existing = (
+        await session.execute(select(Document).where(Document.user_id == user.id, Document.sha256 == digest))
+    ).scalar_one_or_none()
+    if existing:
+        return existing  # idempotent: same file already uploaded
+
+    doc = Document(user_id=user.id, filename=filename, extension=ext, size_bytes=len(data),
+                   sha256=digest, storage_path="")
+    session.add(doc)
+    await session.flush()  # assigns id
+
+    dest = Path(settings.upload_dir) / user.id / f"{doc.id}.{ext}"
+    await anyio.to_thread.run_sync(lambda: (dest.parent.mkdir(parents=True, exist_ok=True), dest.write_bytes(bytes(data))))
+    doc.storage_path = str(dest)
+    await session.commit()
+    return doc
+
+
+@router.get("", response_model=list[DocumentOut])
+async def list_documents(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    rows = await session.execute(
+        select(Document).where(Document.user_id == user.id).order_by(Document.created_at.desc())
+    )
+    return rows.scalars().all()

@@ -1,0 +1,57 @@
+import os
+import time
+
+os.environ.setdefault("STUDYGPT_JWT_SECRET", "test-secret-test-secret-1234567890")
+
+import jwt
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from app.config import Settings, get_settings
+from app.db import get_session
+from app.main import app
+from app.models import Base
+from app.seed import seed_plans
+
+SECRET = os.environ["STUDYGPT_JWT_SECRET"]
+
+
+@pytest_asyncio.fixture
+async def sessionmaker():
+    engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool,
+                                 connect_args={"check_same_thread": False})
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with maker() as s:
+        await seed_plans(s)
+    yield maker
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def client(sessionmaker, tmp_path):
+    async def _session():
+        async with sessionmaker() as s:
+            yield s
+
+    app.dependency_overrides[get_session] = _session
+    app.dependency_overrides[get_settings] = lambda: Settings(jwt_secret=SECRET, upload_dir=str(tmp_path))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+def make_token(sub: str = "user-1", exp_in: int = 3600, secret: str = SECRET) -> str:
+    return jwt.encode(
+        {"sub": sub, "aud": "authenticated", "exp": int(time.time()) + exp_in, "email": f"{sub}@example.com"},
+        secret, algorithm="HS256",
+    )
+
+
+@pytest.fixture
+def auth():
+    return {"Authorization": f"Bearer {make_token()}"}

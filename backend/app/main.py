@@ -1,0 +1,24 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.db import get_sessionmaker
+from app.routers import documents, me
+from app.seed import seed_plans
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    async with get_sessionmaker()() as session:
+        await seed_plans(session)
+    yield
+
+
+app = FastAPI(title="StudyGPT v2", lifespan=lifespan)
+app.include_router(me.router)
+app.include_router(documents.router)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
