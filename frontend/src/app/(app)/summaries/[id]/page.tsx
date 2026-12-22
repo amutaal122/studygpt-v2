@@ -1,0 +1,82 @@
+"use client";
+
+import { ArrowLeft, Check, Copy, FileText, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Markdown } from "@/components/Markdown";
+import { btnGhost, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
+import { api, type Summary } from "@/lib/api";
+
+export default function SummaryPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const [s, setS] = useState<Summary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api<Summary>(`/summaries/${id}`).then((r) => alive && setS(r)).catch((e) => alive && setError(errorMessage(e)));
+    return () => { alive = false; };
+  }, [id]);
+
+  async function remove() {
+    if (!window.confirm("Delete this summary?")) return;
+    try {
+      await api(`/summaries/${id}`, { method: "DELETE" });
+      router.replace("/summaries");
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  async function copy() {
+    if (!s) return;
+    try {
+      await navigator.clipboard.writeText(s.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setError("Could not copy. Select the text and copy it manually.");
+    }
+  }
+
+  const sampled = s && s.coverage.sections_used < s.coverage.sections_total;
+
+  return (
+    <Page title={s?.title ?? "Summary"} action={
+      s && (
+        <div className="flex gap-2">
+          <button onClick={copy} className={btnGhost}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? "Copied" : "Copy"}</button>
+          <button onClick={remove} aria-label="Delete summary" className={btnGhost}><Trash2 className="size-4" /></button>
+        </div>
+      )
+    }>
+      <Link href="/summaries" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white"><ArrowLeft className="size-4" /> All summaries</Link>
+      {error && <ErrorBox>{error}</ErrorBox>}
+      {!s && !error && <Spinner />}
+      {s && (
+        <>
+          {sampled && (
+            <p className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+              This is a long document, so the summary covers {s.coverage.sections_used} of {s.coverage.sections_total} sections, spread evenly through it.
+              Use chat for details it skipped.
+            </p>
+          )}
+          <Markdown text={s.content} sources={s.sources} />
+          {s.sources.length > 0 && (
+            <ul className="mt-8 flex flex-wrap gap-2 border-t border-line pt-4" aria-label="Sources">
+              {s.sources.map((x) => (
+                <li key={x.n} className="flex items-center gap-1.5 rounded-xl border border-line px-2.5 py-1.5 text-xs">
+                  <FileText className="size-3.5 text-muted" /> <span className="font-medium">[{x.n}]</span>
+                  <span className="max-w-56 truncate">{x.filename}{x.page ? ` · p.${x.page}` : ""}{x.heading ? ` · ${x.heading}` : ""}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Page>
+  );
+}

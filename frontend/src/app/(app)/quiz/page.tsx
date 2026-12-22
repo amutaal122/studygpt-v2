@@ -1,5 +1,270 @@
-import { ComingSoon } from "@/components/ComingSoon";
+"use client";
 
-export default function Page() {
-  return <ComingSoon title="Quizzes">The quiz API is ready (multiple choice, true/false and short answer with weak-topic tracking). This screen is the next piece of the frontend.</ComingSoon>;
+import { CheckCircle2, ClipboardCheck, Clock, Loader2, XCircle } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useApp } from "@/components/AppContext";
+import { btnGhost, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
+import { api, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
+
+type Phase =
+  | { kind: "setup" }
+  | { kind: "taking"; quiz: Quiz }
+  | { kind: "results"; quiz: Quiz; res: QuizSubmitResult };
+
+const TYPES = [
+  { value: "mcq", label: "Multiple choice" },
+  { value: "tf", label: "True / false" },
+  { value: "short", label: "Short answer" },
+] as const;
+type QType = (typeof TYPES)[number]["value"];
+
+export default function QuizPage() {
+  const [phase, setPhase] = useState<Phase>({ kind: "setup" });
+  if (phase.kind === "taking") return <Taking quiz={phase.quiz} onDone={(res) => setPhase({ kind: "results", quiz: phase.quiz, res })} onExit={() => setPhase({ kind: "setup" })} />;
+  if (phase.kind === "results") return <Results quiz={phase.quiz} res={phase.res} onRetake={() => setPhase({ kind: "taking", quiz: phase.quiz })} onNew={() => setPhase({ kind: "setup" })} />;
+  return <Setup onStart={(quiz) => setPhase({ kind: "taking", quiz })} />;
+}
+
+function Setup({ onStart }: { onStart: (q: Quiz) => void }) {
+  const { refreshUsage } = useApp();
+  const [docs, setDocs] = useState<string[]>([]);
+  const [n, setN] = useState(5);
+  const [types, setTypes] = useState<QType[]>(["mcq", "tf"]);
+  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [level, setLevel] = useState<Level | "">("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [past, setPast] = useState<QuizListItem[] | null>(null);
+  const [weak, setWeak] = useState<WeakTopic[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    api<QuizListItem[]>("/quizzes").then((r) => alive && setPast(r)).catch(() => alive && setPast([]));
+    api<WeakTopic[]>("/quizzes/weak-topics").then((r) => alive && setWeak(r.filter((t) => t.weak))).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const quiz = await api<Quiz>("/quizzes", {
+        method: "POST",
+        body: JSON.stringify({ n_questions: n, types, difficulty, document_ids: docs.length ? docs : null, level: level || null }),
+      });
+      refreshUsage();
+      onStart(quiz);
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  }
+
+  async function open(id: string) {
+    setError(null);
+    try {
+      onStart(await api<Quiz>(`/quizzes/${id}`));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
+  return (
+    <Page title="Quizzes">
+      {error && <ErrorBox>{error}</ErrorBox>}
+      <form onSubmit={create} className={`${card} mb-8 space-y-4`}>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Questions">
+            <input type="number" min={1} max={20} value={n} onChange={(e) => setN(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
+              className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-white/40" />
+          </Field>
+          <Field label="Difficulty">
+            <Select value={difficulty} onChange={setDifficulty} options={[{ value: "easy", label: "Easy" }, { value: "medium", label: "Medium" }, { value: "hard", label: "Hard" }]} />
+          </Field>
+          <Field label="Level"><Select value={level} onChange={setLevel} options={LEVEL_OPTIONS} /></Field>
+        </div>
+        <fieldset className="flex flex-wrap gap-x-5 gap-y-1">
+          <legend className="mb-1 text-sm text-muted">Question types</legend>
+          {TYPES.map((t) => (
+            <label key={t.value} className="flex cursor-pointer items-center gap-2 text-sm">
+              <input type="checkbox" checked={types.includes(t.value)}
+                onChange={(e) => setTypes((cur) => (e.target.checked ? [...cur, t.value] : cur.filter((x) => x !== t.value)))} />
+              {t.label}
+            </label>
+          ))}
+        </fieldset>
+        <DocPicker value={docs} onChange={setDocs} />
+        <button disabled={busy || types.length === 0} className={btnPrimary}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <ClipboardCheck className="size-4" />}
+          {busy ? "Writing your quiz…" : "Start quiz"}
+        </button>
+        {types.length === 0 && <p className="text-xs text-amber-300">Choose at least one question type.</p>}
+      </form>
+
+      {weak.length > 0 && (
+        <section className="mb-8">
+          <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted">Topics to revise</h2>
+          <ul className="space-y-2">
+            {weak.slice(0, 5).map((t) => (
+              <li key={t.topic} className="flex items-center justify-between rounded-xl border border-line px-4 py-2 text-sm">
+                <span>{t.topic}</span>
+                <span className="text-red-300">{Math.round(t.accuracy * 100)}% ({t.correct}/{t.total})</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted">Past quizzes</h2>
+      {past === null ? <Spinner /> : past.length === 0 ? <p className="text-sm text-muted">No quizzes yet.</p> : (
+        <ul className="divide-y divide-line rounded-2xl border border-line">
+          {past.map((q) => (
+            <li key={q.id}>
+              <button onClick={() => open(q.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/5">
+                <span className="truncate">{q.title}</span>
+                <span className="shrink-0 text-xs text-muted">{q.difficulty} · {when(q.created_at)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Page>
+  );
+}
+
+function Taking({ quiz, onDone, onExit }: { quiz: Quiz; onDone: (r: QuizSubmitResult) => void; onExit: () => void }) {
+  const { refreshUsage } = useApp();
+  const [i, setI] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const q = quiz.questions[i];
+  const last = i === quiz.questions.length - 1;
+  const answered = quiz.questions.filter((x) => (answers[x.id] ?? "").trim() !== "").length;
+  const set = (v: string) => setAnswers((a) => ({ ...a, [q.id]: v }));
+
+  const submit = useCallback(async () => {
+    const unanswered = quiz.questions.length - answered;
+    if (unanswered > 0 && !window.confirm(`${unanswered} question${unanswered > 1 ? "s are" : " is"} unanswered and will be marked wrong. Submit anyway?`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api<QuizSubmitResult>(`/quizzes/${quiz.id}/submit`, {
+        method: "POST",
+        body: JSON.stringify({ answers: quiz.questions.map((x) => ({ question_id: x.id, response: answers[x.id] ?? "" })) }),
+      });
+      refreshUsage();
+      onDone(res);
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  }, [quiz, answers, answered, onDone, refreshUsage]);
+
+  if (!q) return <Page title={quiz.title}><p className="text-muted">This quiz has no questions.</p><button onClick={onExit} className={`${btnGhost} mt-4`}>Back</button></Page>;
+
+  const optionBtn = (selected: boolean) =>
+    `w-full rounded-xl border px-4 py-3 text-left transition ${selected ? "border-white bg-white/10" : "border-line hover:bg-white/5"}`;
+
+  return (
+    <Page title={quiz.title} action={<button onClick={onExit} className={btnGhost}>Exit</button>}>
+      <div className="mb-2 flex justify-between text-sm text-muted">
+        <span>Question {i + 1} of {quiz.questions.length}</span><span>{answered} answered</span>
+      </div>
+      <div className="mb-6 h-1.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={quiz.questions.length} aria-valuenow={i + 1}>
+        <div className="h-full rounded-full bg-white/70" style={{ width: `${((i + 1) / quiz.questions.length) * 100}%` }} />
+      </div>
+      {error && <ErrorBox>{error}</ErrorBox>}
+      <p dir="auto" className="mb-1 text-xs uppercase tracking-wide text-muted">{q.topic}</p>
+      <h2 dir="auto" className="mb-5 text-lg">{q.question}</h2>
+
+      <div className="space-y-2" role={q.type === "short" ? undefined : "radiogroup"} aria-label="Answer">
+        {q.type === "mcq" && q.options?.map((o, idx) => (
+          <button key={idx} role="radio" aria-checked={answers[q.id] === String(idx)} onClick={() => set(String(idx))} className={optionBtn(answers[q.id] === String(idx))} dir="auto">
+            <span className="mr-3 text-muted">{String.fromCharCode(65 + idx)}</span>{o}
+          </button>
+        ))}
+        {q.type === "tf" && (["true", "false"] as const).map((v) => (
+          <button key={v} role="radio" aria-checked={answers[q.id] === v} onClick={() => set(v)} className={optionBtn(answers[q.id] === v)}>
+            {v === "true" ? "True" : "False"}
+          </button>
+        ))}
+        {q.type === "short" && (
+          <textarea dir="auto" rows={4} maxLength={2000} value={answers[q.id] ?? ""} onChange={(e) => set(e.target.value)} placeholder="Type your answer"
+            aria-label="Your answer" className="w-full rounded-xl border border-line bg-surface px-4 py-3 outline-none focus:border-white/40" />
+        )}
+      </div>
+
+      <div className="mt-8 flex justify-between">
+        <button onClick={() => setI(i - 1)} disabled={i === 0 || busy} className={btnGhost}>Previous</button>
+        {last ? (
+          <button onClick={submit} disabled={busy} className={btnPrimary}>{busy && <Loader2 className="size-4 animate-spin" />}{busy ? "Grading…" : "Submit"}</button>
+        ) : (
+          <button onClick={() => setI(i + 1)} className={btnPrimary}>Next</button>
+        )}
+      </div>
+    </Page>
+  );
+}
+
+function shown(r: QuizResultItem, v: string): string {
+  if (!v.trim()) return "No answer";
+  if (r.type === "mcq") return r.options?.[Number(v)] ?? v;
+  if (r.type === "tf") return v === "true" ? "True" : v === "false" ? "False" : v;
+  return v;
+}
+
+function Results({ quiz, res, onRetake, onNew }: { quiz: Quiz; res: QuizSubmitResult; onRetake: () => void; onNew: () => void }) {
+  return (
+    <Page title="Results" wide>
+      <div className={`${card} mb-6 text-center`}>
+        <p className="text-5xl font-semibold">{res.score}<span className="text-2xl text-muted"> / {res.graded}</span></p>
+        {res.percentage !== null && <p className="mt-1 text-muted">{res.percentage}% correct · {quiz.title}</p>}
+        {res.pending > 0 && <p className="mt-2 text-sm text-amber-300">{res.pending} short answer{res.pending > 1 ? "s were" : " was"} not graded because the grader was busy. They are not counted in your score.</p>}
+        <div className="mt-4 flex justify-center gap-2">
+          <button onClick={onRetake} className={btnGhost}>Retake</button>
+          <button onClick={onNew} className={btnPrimary}>New quiz</button>
+        </div>
+      </div>
+
+      {res.by_topic.length > 0 && (
+        <section className="mb-6">
+          <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted">By topic</h2>
+          <ul className="space-y-2">
+            {res.by_topic.map((t) => (
+              <li key={t.topic} className="text-sm">
+                <div className="mb-1 flex justify-between"><span>{t.topic}</span><span className={res.weak_topics.includes(t.topic) ? "text-red-300" : "text-muted"}>{t.correct}/{t.total}</span></div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${res.weak_topics.includes(t.topic) ? "bg-red-400" : "bg-emerald-400"}`} style={{ width: `${t.accuracy * 100}%` }} /></div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted">Review</h2>
+      <ol className="space-y-4">
+        {res.results.map((r) => (
+          <li key={r.question_id} className={card}>
+            <div className="mb-2 flex items-start gap-2">
+              {r.correct === true ? <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-400" aria-label="Correct" />
+                : r.correct === false ? <XCircle className="mt-0.5 size-5 shrink-0 text-red-400" aria-label="Incorrect" />
+                : <Clock className="mt-0.5 size-5 shrink-0 text-amber-300" aria-label="Not graded" />}
+              <p dir="auto" className="font-medium">{r.question}</p>
+            </div>
+            <p dir="auto" className="text-sm"><span className="text-muted">Your answer: </span>{shown(r, r.your_response)}</p>
+            {r.correct !== true && <p dir="auto" className="text-sm"><span className="text-muted">Correct answer: </span>{r.type === "tf" ? (r.correct_answer === "true" ? "True" : "False") : r.correct_answer}</p>}
+            {r.feedback && <p dir="auto" className="mt-1 text-sm text-muted">{r.feedback}</p>}
+            {r.explanation && <p dir="auto" className="mt-2 text-sm">{r.explanation}</p>}
+            {r.source?.quote && (
+              <details className="mt-2 text-xs text-muted">
+                <summary className="cursor-pointer">From {r.source.filename}{r.source.page ? `, page ${r.source.page}` : ""}</summary>
+                <p dir="auto" className="mt-1 border-l-2 border-line pl-3">{r.source.quote}</p>
+              </details>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Page>
+  );
 }

@@ -31,6 +31,71 @@ export type Usage = {
   max_documents: number;
   features: string[];
 };
+export type QuizQuestion = {
+  id: string;
+  ordinal: number;
+  type: "mcq" | "tf" | "short";
+  question: string;
+  options: string[] | null;
+  topic: string;
+};
+export type Quiz = { id: string; title: string; difficulty: string; requested: number; count: number; created_at: string; questions: QuizQuestion[] };
+export type QuizListItem = { id: string; title: string; difficulty: string; created_at: string };
+export type QuizResultItem = {
+  question_id: string;
+  ordinal: number;
+  type: "mcq" | "tf" | "short";
+  question: string;
+  options: string[] | null;
+  your_response: string;
+  correct: boolean | null;
+  correct_answer: string;
+  explanation: string;
+  feedback: string;
+  graded_by: string;
+  topic: string;
+  source: { filename?: string; page?: number | null; quote?: string } | null;
+};
+export type QuizSubmitResult = {
+  attempt_id: string;
+  score: number;
+  graded: number;
+  total: number;
+  pending: number;
+  percentage: number | null;
+  results: QuizResultItem[];
+  by_topic: { topic: string; correct: number; total: number; accuracy: number }[];
+  weak_topics: string[];
+};
+export type WeakTopic = { topic: string; correct: number; total: number; accuracy: number; weak: boolean };
+
+export type DeckListItem = { id: string; title: string; created_at: string; cards: number; due: number };
+export type Card = {
+  id: string;
+  deck_id: string;
+  front: string;
+  back: string;
+  topic: string;
+  source: { filename?: string; page?: number | null; quote?: string } | null;
+  due_at: string;
+  interval_days: number;
+  repetitions: number;
+  lapses: number;
+  new: boolean;
+  next_intervals?: Record<"again" | "hard" | "good" | "easy", string>;
+};
+export type DeckDetail = { id: string; title: string; cards: Card[] };
+export type FlashStats = { cards: number; due: number; new: number; reviewed_today: number; reviews_30d: number; retention_30d: number | null };
+
+export type SummaryKind = "brief" | "detailed" | "study_guide";
+export type SummaryItem = { id: string; title: string; kind: SummaryKind; created_at: string };
+export type Summary = SummaryItem & {
+  content: string;
+  sources: Source[];
+  coverage: { sections_used: number; sections_total: number };
+  cached?: boolean;
+};
+
 export type StoredMessage = { id: string; role: "user" | "assistant"; content: string; kind: string; citations: Source[] };
 
 /** An API error with a message that is safe to show the student. */
@@ -128,4 +193,16 @@ export async function* streamChat(body: ChatBody, signal: AbortSignal): AsyncGen
       }
     }
   }
+}
+
+/** Download an authenticated file (e.g. the Anki export) through a temporary link. */
+export async function download(path: string, filename: string): Promise<void> {
+  const res = await fetch(`${API_URL}${path}`, { headers: await authHeader() });
+  if (!res.ok) throw await toError(res);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }
