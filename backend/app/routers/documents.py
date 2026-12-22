@@ -16,6 +16,15 @@ from app.schemas import DocumentOut
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
+
+def get_enqueuer(settings: Settings = Depends(get_settings)):
+    """Dependency so tests can swap the queue. Import lazily: Celery is not needed when ingestion is off."""
+    if settings.ingestion_mode != "celery":
+        return lambda document_id: None
+    from app.tasks import enqueue_ingestion
+
+    return enqueue_ingestion
+
 _CHUNK = 1024 * 1024
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]")
 
@@ -31,6 +40,7 @@ async def upload_document(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    enqueue=Depends(get_enqueuer),
 ):
     filename = _clean_filename(file.filename or "upload")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -56,6 +66,10 @@ async def upload_document(
         await session.execute(select(Document).where(Document.user_id == user.id, Document.sha256 == digest))
     ).scalar_one_or_none()
     if existing:
+        if existing.status == "failed":  # allow retry by re-uploading
+            existing.status, existing.error = "pending", None
+            await session.commit()
+            enqueue(existing.id)
         return existing  # idempotent: same file already uploaded
 
     doc = Document(user_id=user.id, filename=filename, extension=ext, size_bytes=len(data),
@@ -67,6 +81,16 @@ async def upload_document(
     await anyio.to_thread.run_sync(lambda: (dest.parent.mkdir(parents=True, exist_ok=True), dest.write_bytes(bytes(data))))
     doc.storage_path = str(dest)
     await session.commit()
+    enqueue(doc.id)  # only after commit so the worker can see the row
+    return doc
+
+
+@router.get("/{document_id}", response_model=DocumentOut)
+async def get_document(document_id: str, user: User = Depends(get_current_user),
+                       session: AsyncSession = Depends(get_session)):
+    doc = await session.get(Document, document_id)
+    if doc is None or doc.user_id != user.id:  # same 404 for missing and foreign docs
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
     return doc
 
 

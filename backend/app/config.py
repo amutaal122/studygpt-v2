@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     allowed_extensions: tuple[str, ...] = ("pdf", "doc", "docx", "ppt", "pptx", "txt")
     embedding_dim: int = 1024  # BGE-M3
+    embedder_backend: str = "hash"  # "hash" (dev/test only, not semantic) | "sentence-transformers"
+    embedder_model: str = "BAAI/bge-m3"
+    chunk_max_chars: int = 1500
+    ingestion_mode: str = "celery"  # "celery" | "off"
 
 
 @lru_cache

@@ -39,7 +39,9 @@ async def client(sessionmaker, tmp_path):
             yield s
 
     app.dependency_overrides[get_session] = _session
-    app.dependency_overrides[get_settings] = lambda: Settings(jwt_secret=SECRET, upload_dir=str(tmp_path))
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        jwt_secret=SECRET, upload_dir=str(tmp_path), ingestion_mode="off"
+    )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
