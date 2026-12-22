@@ -13,6 +13,7 @@ from app.entitlements import ensure_feature, ensure_quota, record_usage, require
 from app.llm.base import AllProvidersUnavailable, ProviderError
 from app.llm.router import LLMRouter
 from app.models import Quiz, QuizAnswer, QuizAttempt, QuizQuestion, User
+from app.levels import Level
 from app.quiz.generate import NoContent, QuizGenerationFailed, generate_quiz
 from app.quiz.grade import Grade, correct_answer_text, grade_auto, grade_short_batch
 from app.routers.chat import get_llm_router
@@ -28,6 +29,7 @@ class QuizRequest(BaseModel):
     n_questions: int = Field(default=5, ge=1, le=20)
     types: list[Literal["mcq", "tf", "short"]] = Field(default_factory=lambda: ["mcq", "tf"], min_length=1, max_length=3)
     difficulty: Literal["easy", "medium", "hard"] = "medium"
+    level: Level | None = None
 
 
 class AnswerIn(BaseModel):
@@ -71,7 +73,7 @@ async def create_quiz(req: QuizRequest, user: User = Depends(require_feature("qu
     try:
         quiz, questions = await generate_quiz(session, user.id, llm, document_ids=req.document_ids,
                                               n_questions=req.n_questions, types=list(dict.fromkeys(req.types)),
-                                              difficulty=req.difficulty)
+                                              difficulty=req.difficulty, level=req.level or user.level)
     except NoContent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "No processed document content to build a quiz from. Upload a document and wait "

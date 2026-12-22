@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+from app.levels import level_rules
 from app.retrieval import Hit
 
 STYLE = """\
@@ -50,9 +51,12 @@ def format_sources(hits: list[Hit]) -> str:
     return "\n\n".join(parts)
 
 
-def build_messages(question: str, hits: list[Hit], history: list[tuple[str, str]], *, use_sources: bool) -> list[dict]:
+def build_messages(question: str, hits: list[Hit], history: list[tuple[str, str]], *, use_sources: bool,
+                   level: str | None = None) -> list[dict]:
     rules = SOURCES_RULES if use_sources else GENERAL_RULES
     system = f"{rules}\n\n{STYLE}"
+    if lv := level_rules(level):
+        system += f"\n\n{lv}"
     if use_sources:
         system += f"\n\nSources:\n\n{format_sources(hits)}"
     msgs = [{"role": "system", "content": system}]

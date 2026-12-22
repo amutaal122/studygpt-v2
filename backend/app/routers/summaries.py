@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.db import get_session
 from app.entitlements import require_feature
+from app.levels import Level
 from app.llm.base import AllProvidersUnavailable
 from app.llm.router import LLMRouter
 from app.models import Summary, User
@@ -23,6 +24,7 @@ router = APIRouter(prefix="/summaries", tags=["summaries"])
 class SummaryRequest(BaseModel):
     document_ids: list[str] | None = Field(default=None, max_length=20)
     kind: Literal["brief", "detailed", "study_guide"] = "brief"
+    level: Level | None = None
     refresh: bool = False  # regenerate instead of reusing the saved summary
 
 
@@ -42,7 +44,7 @@ async def create_summary(req: SummaryRequest, user: User = Depends(require_featu
     An identical request (same documents, unchanged, same kind) returns the saved summary without spending tokens."""
     try:
         s, cached = await generate_summary(session, user.id, llm, document_ids=req.document_ids, kind=req.kind,
-                                           refresh=req.refresh)
+                                           level=req.level or user.level, refresh=req.refresh)
     except NoContent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "No processed document content to summarise. Upload a document and wait until it is ready.")

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.prompt import check_citations, format_sources
 from app.entitlements import record_usage
+from app.levels import level_rules
 from app.llm.base import AllProvidersUnavailable, ProviderError
 from app.llm.complete import complete
 from app.llm.router import LLMRouter
@@ -49,8 +50,8 @@ class SummaryFailed(Exception):
     """The model returned nothing usable (empty, or no valid citations)."""
 
 
-def fingerprint(kind: str, sha_list: list[str]) -> str:
-    return hashlib.sha256((kind + "|" + "|".join(sorted(sha_list))).encode()).hexdigest()
+def fingerprint(kind: str, sha_list: list[str], level: str | None = None) -> str:
+    return hashlib.sha256((f"{kind}|{level or ''}|" + "|".join(sorted(sha_list))).encode()).hexdigest()
 
 
 async def select_for_summary(session: AsyncSession, user_id: str, document_ids: list[str] | None):
@@ -89,16 +90,19 @@ async def find_cached(session: AsyncSession, user_id: str, fp: str) -> Summary |
 
 
 async def generate_summary(session: AsyncSession, user_id: str, router: LLMRouter, *, document_ids: list[str] | None,
-                           kind: str, refresh: bool = False) -> tuple[Summary, bool]:
+                           kind: str, level: str | None = None, refresh: bool = False) -> tuple[Summary, bool]:
     """Return (summary, from_cache). Raises NoContent, SummaryFailed, AllProvidersUnavailable."""
     chunks, total, shas = await select_for_summary(session, user_id, document_ids)
-    fp = fingerprint(kind, shas)
+    fp = fingerprint(kind, shas, level)
     if not refresh and (hit := await find_cached(session, user_id, fp)):
         return hit, True
 
     task, max_tokens = KINDS[kind]
     hits = [Hit(c.chunk_id, c.document_id, c.filename, c.page, c.heading, c.text, 0.0, None, []) for c in chunks]
-    messages = [{"role": "system", "content": SYSTEM.format(task=task, sources=format_sources(hits))},
+    system = SYSTEM.format(task=task, sources=format_sources(hits))
+    if lv := level_rules(level):
+        system += f"\n\n{lv}"
+    messages = [{"role": "system", "content": system},
                 {"role": "user", "content": "Summarise the sources."}]
     try:
         c = await complete(router, messages, max_tokens=max_tokens, temperature=0.2)

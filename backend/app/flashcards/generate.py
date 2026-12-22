@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.prompt import format_sources
 from app.entitlements import record_usage
+from app.levels import level_rules
 from app.llm.base import AllProvidersUnavailable, ProviderError
 from app.llm.complete import complete, extract_json
 from app.llm.router import LLMRouter
@@ -91,17 +92,20 @@ def validate_cards(raw_cards, chunks: list[SourceChunk], seen: set[str]) -> tupl
     return out, reasons
 
 
-def build_prompt(chunks: list[SourceChunk], n: int, avoid: list[str]) -> list[dict]:
+def build_prompt(chunks: list[SourceChunk], n: int, avoid: list[str], level: str | None = None) -> list[dict]:
     hits = [Hit(c.chunk_id, c.document_id, c.filename, c.page, c.heading, c.text, 0.0, None, []) for c in chunks]
     user = f"Write {n} flashcards."
     if avoid:
         user += " Do not repeat these cards:\n" + "\n".join(f"- {f[:160]}" for f in avoid[:30])
-    return [{"role": "system", "content": SYSTEM.format(n=n, sources=format_sources(hits))},
+    system = SYSTEM.format(n=n, sources=format_sources(hits))
+    if lv := level_rules(level):
+        system += f"\n\n{lv}"
+    return [{"role": "system", "content": system},
             {"role": "user", "content": user}]
 
 
 async def generate_deck(session: AsyncSession, user_id: str, router: LLMRouter, *, document_ids: list[str] | None,
-                        n_cards: int, max_attempts: int = 2):
+                        n_cards: int, level: str | None = None, max_attempts: int = 2):
     """Generate, validate and persist a deck. Raises NoContent, CardGenerationFailed, AllProvidersUnavailable."""
     chunks = await select_chunks(session, user_id, document_ids, n_cards)
     valid: list[ValidCard] = []
@@ -111,7 +115,7 @@ async def generate_deck(session: AsyncSession, user_id: str, router: LLMRouter, 
         need = n_cards - len(valid)
         ask = need if attempt == 0 else need + 1  # retries over-ask slightly: some get dropped
         try:
-            c = await complete(router, build_prompt(chunks, ask, [v.front for v in valid]),
+            c = await complete(router, build_prompt(chunks, ask, [v.front for v in valid], level),
                                max_tokens=3500, temperature=0.4)
         except ProviderError as e:
             log.warning("flashcards: provider failed: %s", e)
