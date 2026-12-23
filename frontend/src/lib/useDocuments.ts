@@ -55,7 +55,23 @@ export function useDocuments() {
     }
   }, [refresh]);
 
-  return { docs, loaded, uploading, error, clearError: () => setError(null), refresh, upload };
+  const remove = useCallback(async (id: string): Promise<boolean> => {
+    setError(null);
+    try {
+      await api<void>(`/documents/${id}`, { method: "DELETE" });
+      setDocs((cur) => cur.filter((d) => d.id !== id));
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {  // already gone: just drop it from the list
+        setDocs((cur) => cur.filter((d) => d.id !== id));
+        return true;
+      }
+      setError(e instanceof ApiError ? e.message : "Could not delete the document. Please try again.");
+      return false;
+    }
+  }, []);
+
+  return { docs, loaded, uploading, error, clearError: () => setError(null), refresh, upload, remove };
 }
 
 export const isPending = (d: Doc) => PENDING.has(d.status);
