@@ -36,8 +36,9 @@ async def tokens_used_this_month(session: AsyncSession, user_id: str) -> int:
 
 
 async def requests_today(session: AsyncSession, user_id: str) -> int:
+    # Follow-up suggestions are a cheap side call: they use tokens but do not eat the daily request cap.
     q = select(func.count(UsageLedger.id)).where(
-        UsageLedger.user_id == user_id, UsageLedger.created_at >= _day_start()
+        UsageLedger.user_id == user_id, UsageLedger.created_at >= _day_start(), UsageLedger.feature != "suggest"
     )
     return int((await session.execute(q)).scalar_one())
 

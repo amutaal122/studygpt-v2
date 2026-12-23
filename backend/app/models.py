@@ -110,6 +110,7 @@ class Message(Base):
     content: Mapped[str] = mapped_column(Text)
     citations: Mapped[list] = mapped_column(JSON, default=list)  # validated sources the answer cited
     kind: Mapped[str] = mapped_column(String(16), default="answer")  # answer | refusal | greeting | error
+    suggestions: Mapped[list | None] = mapped_column(JSON, nullable=True)  # follow-up questions, generated on demand
     model: Mapped[str | None] = mapped_column(String(96), nullable=True)
     tokens_in: Mapped[int] = mapped_column(Integer, default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)

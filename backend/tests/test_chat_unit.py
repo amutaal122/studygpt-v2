@@ -63,3 +63,12 @@ def test_model_citation_variants_are_recognised_and_canonicalised():
     chk = check_citations(text, 3)
     assert chk.used == [1, 2, 3] and chk.invalid == [9]
     assert canonical_citations(text) == "ATP is made here[1] and there[2], also [3] and plain [1]. Bad[9]."
+
+
+def test_validate_suggested_questions():
+    from app.chat.suggest import validate_questions
+    raw = ["What is ATP?", "what is atp?", "Too?", "x" * 200, 5, "  How does the\n Calvin cycle work?  ", "Why is the sky blue today?",
+           "Another distinct question here?"]
+    assert validate_questions(raw, "What is ATP?") == ["How does the Calvin cycle work?", "Why is the sky blue today?",
+                                                        "Another distinct question here?"]
+    assert validate_questions("not a list", "q") == [] and validate_questions(None, "q") == []
