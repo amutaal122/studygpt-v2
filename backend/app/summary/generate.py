@@ -145,6 +145,10 @@ async def _map_batch(router: LLMRouter, batch: list[SourceChunk], hits: list[Hit
 async def generate_summary(session: AsyncSession, user_id: str, router: LLMRouter, *, document_ids: list[str] | None,
                            kind: str, level: str | None = None, refresh: bool = False) -> tuple[Summary, bool]:
     """Return (summary, from_cache). Raises NoContent, SummaryFailed, AllProvidersUnavailable."""
+    if kind == "past_paper":
+        from app.summary.paper import generate_paper_analysis  # imported here: paper.py imports this module
+
+        return await generate_paper_analysis(session, user_id, router, document_ids=document_ids, refresh=refresh)
     chunks, total, shas = await select_for_summary(session, user_id, document_ids, limit=MAX_SOURCES * MAX_BATCHES)
     fp = fingerprint(kind, shas, level)
     if not refresh and (hit := await find_cached(session, user_id, fp)):
