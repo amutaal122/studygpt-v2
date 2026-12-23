@@ -13,7 +13,7 @@ const KINDS: { value: SummaryKind; label: string }[] = [
   { value: "detailed", label: "Detailed: sections that follow your material" },
   { value: "study_guide", label: "Study guide: concepts, terms, facts, self-check questions" },
 ];
-const KIND_LABEL: Record<SummaryKind, string> = { brief: "Brief", detailed: "Detailed", study_guide: "Study guide" };
+const KIND_LABEL: Record<SummaryKind, string> = { brief: "Brief", detailed: "Detailed", study_guide: "Study guide", guide: "Deep guide" };
 
 export default function SummariesPage() {
   const router = useRouter();

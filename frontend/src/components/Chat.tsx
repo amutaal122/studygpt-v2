@@ -1,10 +1,12 @@
 "use client";
 
-import { ArrowUp, FileText, Loader2, Paperclip, Plus, Square } from "lucide-react";
+import { ArrowUp, FileText, Loader2, Paperclip, Plus, Square, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "./AppContext";
 import { Markdown } from "./Markdown";
-import { api, ApiError, streamChat, type Level, type Source, type StoredMessage } from "@/lib/api";
+import { api, ApiError, streamChat, streamGuide, type Level, type Source, type StoredMessage } from "@/lib/api";
+import { matchCommands, MODE_LABEL, slashQuery, type AnswerMode, type SlashCommand } from "@/lib/slash";
 import { isPending, useDocuments } from "@/lib/useDocuments";
 
 type Msg = {
@@ -14,6 +16,7 @@ type Msg = {
   content: string;
   sources: Source[];
   suggestions?: string[];
+  progress?: string;
   streaming?: boolean;
   warning?: string;
   error?: string;
@@ -37,7 +40,10 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(Boolean(conversationId));
+  const router = useRouter();
   const [menu, setMenu] = useState(false);
+  const [mode, setMode] = useState<AnswerMode>("tutor");
+  const [slashIdx, setSlashIdx] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const convRef = useRef<string | null>(conversationId ?? null);
   const abortRef = useRef<AbortController | null>(null);
@@ -99,7 +105,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     let doneId: string | null = null;
     try {
       for await (const ev of streamChat(
-        { message: text, conversation_id: convRef.current, document_ids: selected.length ? selected : null, level },
+        { message: text, conversation_id: convRef.current, document_ids: selected.length ? selected : null, level, mode },
         ctrl.signal,
       )) {
         if (ev.event === "meta") {
@@ -132,13 +138,83 @@ export function Chat({ conversationId }: { conversationId?: string }) {
       refreshConversations();
       refreshUsage();
     }
-  }, [busy, selected, level, refreshConversations, refreshUsage, loadSuggestions]);
+  }, [busy, selected, level, mode, refreshConversations, refreshUsage, loadSuggestions]);
+
+  // /guide: a staged study guide. Each finished stage is appended as it arrives.
+  const runGuide = useCallback(async () => {
+    if (busy) return;
+    const names = selected.length ? docs.filter((d) => selected.includes(d.id)).map((d) => d.filename) : [];
+    setBusy(true);
+    setMessages((ms) => [...ms,
+      { id: uid(), role: "user", content: `/guide ${names.length ? names.join(", ") : "(all my documents)"}`, sources: [] },
+      { id: uid(), role: "assistant", content: "", sources: [], streaming: true, progress: "Starting…" }]);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      for await (const ev of streamGuide({ document_ids: selected.length ? selected : null, level }, ctrl.signal)) {
+        if (ev.event === "stage") {
+          patchLast((m) => ({ ...m, progress: `Stage ${ev.data.n} of 5: ${ev.data.title}…` }));
+        } else if (ev.event === "section") {
+          patchLast((m) => ({ ...m, content: m.content ? `${m.content}\n\n${ev.data.markdown}` : ev.data.markdown }));
+        } else if (ev.event === "done") {
+          patchLast((m) => ({ ...m, streaming: false, progress: undefined, content: ev.data.content ?? m.content, sources: ev.data.sources }));
+        } else if (ev.event === "error") {
+          patchLast((m) => ({ ...m, streaming: false, progress: undefined, error: ev.data.message }));
+        }
+      }
+    } catch (e) {
+      const aborted = (e as Error).name === "AbortError";
+      patchLast((m) => ({ ...m, streaming: false, progress: undefined,
+        error: aborted ? undefined : e instanceof ApiError ? e.message : "Something went wrong. Please try again.",
+        upgrade: e instanceof ApiError && e.upgrade }));
+    } finally {
+      patchLast((m) => (m.streaming ? { ...m, streaming: false, progress: undefined } : m));
+      setBusy(false);
+      abortRef.current = null;
+      refreshUsage();
+    }
+  }, [busy, selected, docs, level, refreshUsage]);
+
+  const matches = matchCommands(slashQuery(input));
+  const slashOpen = matches.length > 0;
+  const active = Math.min(slashIdx, Math.max(matches.length - 1, 0));
+
+  const runCommand = (c: SlashCommand) => {
+    setInput("");
+    setSlashIdx(0);
+    if (c.kind === "mode") setMode(c.mode);
+    else if (c.kind === "level") void setLevel(c.level);
+    else if (c.kind === "guide") void runGuide();
+    else router.push(c.href);
+  };
 
   const empty = messages.length === 0 && !loadingHistory;
 
   const composer = (
     <div className="mx-auto w-full max-w-3xl px-4">
       <div className="relative">
+        {slashOpen && (
+          <ul id="slash-menu" role="listbox" aria-label="Commands"
+            className="absolute bottom-full left-0 z-10 mb-2 max-h-72 w-full max-w-sm overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-xl">
+            {matches.map((c, i) => (
+              <li key={c.name} id={`slash-${c.name}`} role="option" aria-selected={i === active}
+                onMouseDown={(e) => { e.preventDefault(); runCommand(c); }} onMouseEnter={() => setSlashIdx(i)}
+                className={`flex cursor-pointer items-baseline gap-3 rounded-lg px-3 py-2 text-sm ${i === active ? "bg-white/10" : ""}`}>
+                <span className="font-medium">/{c.name}</span>
+                <span className="truncate text-muted">{c.hint}</span>
+                <span className="ml-auto shrink-0 text-xs text-muted">{c.group}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {mode !== "tutor" && (
+          <div className="mb-2 flex">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs">
+              Mode: {MODE_LABEL[mode]}
+              <button onClick={() => setMode("tutor")} aria-label="Clear answer mode" className="rounded-full p-0.5 hover:bg-white/10"><X className="size-3" /></button>
+            </span>
+          </div>
+        )}
         {menu && (
           <div className="absolute bottom-full left-0 z-10 mb-2 w-80 rounded-2xl border border-line bg-surface p-2 shadow-xl">
             <button onClick={() => { fileRef.current?.click(); setMenu(false); }}
@@ -172,15 +248,28 @@ export function Chat({ conversationId }: { conversationId?: string }) {
             rows={1}
             dir="auto"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => { setInput(e.target.value); setSlashIdx(0); }}
             onKeyDown={(e) => {
+              if (slashOpen && !e.nativeEvent.isComposing) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setSlashIdx((active + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); runCommand(matches[active]); return; }
+                if (e.key === "Escape") { e.preventDefault(); setInput(""); return; }
+              }
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 send(input);
               }
             }}
-            placeholder="Ask StudyGPT"
+            placeholder="Ask StudyGPT, or type / for commands"
             aria-label="Message"
+            role="combobox"
+            aria-expanded={slashOpen}
+            aria-controls="slash-menu"
+            aria-activedescendant={slashOpen ? `slash-${matches[active].name}` : undefined}
             maxLength={4000}
             className="max-h-52 min-h-10 flex-1 resize-none bg-transparent py-2 text-[16px] leading-6 outline-none placeholder:text-muted"
           />
@@ -253,7 +342,8 @@ function Bubble({ m, onPick }: { m: Msg; onPick?: (q: string) => void }) {
   return (
     <div className="space-y-2">
       <div className={m.streaming ? "caret" : ""}>
-        {m.content ? <Markdown text={m.content} sources={m.sources} /> : m.streaming ? <span className="text-muted">Thinking</span> : null}
+        {m.content ? <Markdown text={m.content} sources={m.sources} /> : m.streaming && !m.progress ? <span className="text-muted">Thinking</span> : null}
+        {m.streaming && m.progress && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" />{m.progress}</p>}
       </div>
       {m.sources.length > 0 && (
         <ul className="flex flex-wrap gap-2 pt-1" aria-label="Sources">

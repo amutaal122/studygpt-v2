@@ -87,7 +87,7 @@ export type Card = {
 export type DeckDetail = { id: string; title: string; cards: Card[] };
 export type FlashStats = { cards: number; due: number; new: number; reviewed_today: number; reviews_30d: number; retention_30d: number | null };
 
-export type SummaryKind = "brief" | "detailed" | "study_guide";
+export type SummaryKind = "brief" | "detailed" | "study_guide" | "guide";
 export type SummaryItem = { id: string; title: string; kind: SummaryKind; created_at: string };
 export type Summary = SummaryItem & {
   content: string;
@@ -157,13 +157,13 @@ export type ChatBody = {
   conversation_id?: string | null;
   document_ids?: string[] | null;
   level?: Level | null;
+  mode?: "tutor" | "simple" | "steps" | "exam" | "socratic";
 };
 
-/** POST /chat and yield its Server-Sent Events as they arrive. */
-export async function* streamChat(body: ChatBody, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+async function* sseStream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<{ event: string; data: unknown }> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/chat`, {
+    res = await fetch(`${API_URL}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(await authHeader()) },
       body: JSON.stringify(body),
@@ -194,12 +194,28 @@ export async function* streamChat(body: ChatBody, signal: AbortSignal): AsyncGen
       }
       if (!data.length) continue;
       try {
-        yield { event, data: JSON.parse(data.join("\n")) } as ChatEvent;
+        yield { event, data: JSON.parse(data.join("\n")) };
       } catch {
         /* ignore a malformed event rather than break the stream */
       }
     }
   }
+}
+
+/** POST /chat and yield its Server-Sent Events as they arrive. */
+export async function* streamChat(body: ChatBody, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+  for await (const ev of sseStream("/chat", body, signal)) yield ev as ChatEvent;
+}
+
+export type GuideEvent =
+  | { event: "stage"; data: { n: number; title: string } }
+  | { event: "section"; data: { n: number; title: string; markdown: string } }
+  | { event: "done"; data: { id: string; title: string; content: string | null; sources: Source[]; cached: boolean } }
+  | { event: "error"; data: { message: string } };
+
+/** POST /guides/stream: a staged study guide, delivered one finished stage at a time. */
+export async function* streamGuide(body: { document_ids?: string[] | null; level?: Level | null }, signal: AbortSignal): AsyncGenerator<GuideEvent> {
+  for await (const ev of sseStream("/guides/stream", body, signal)) yield ev as GuideEvent;
 }
 
 /** Download an authenticated file (e.g. the Anki export) through a temporary link. */

@@ -17,7 +17,7 @@ from app.chat.scope import is_greeting
 from app.config import Settings
 from app.entitlements import record_usage
 from app.ingestion.embedder import Embedder
-from app.levels import Level
+from app.levels import AnswerMode, Level
 from app.llm.base import AllProvidersUnavailable, ProviderError, Usage
 from app.llm.router import LLMRouter, Started
 from app.models import Conversation, Document, Message
@@ -32,8 +32,9 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
     document_ids: list[str] | None = Field(default=None, max_length=20)
-    # Where answers come from. (`mode` is reserved for study modes: tutor, quiz, flashcards, summary, ...)
+    # Where answers come from. (`mode` below is the answer style, chosen with slash commands in the UI.)
     grounding: Literal["auto", "sources", "general"] = "auto"
+    mode: AnswerMode = "tutor"  # slash-command answer style: simple, steps, exam, socratic
     level: Level | None = None  # None = the user's saved default level, if any
 
 
@@ -137,7 +138,8 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 return
 
         # 3) Grounded (or general) answer from the free-provider router.
-        messages = build_messages(req.message, hits, history, use_sources=(mode == "sources"), level=req.level)
+        messages = build_messages(req.message, hits, history, use_sources=(mode == "sources"), level=req.level,
+                                 mode=req.mode)
         yield meta(mode, hits, top)
 
         parts: list[str] = []

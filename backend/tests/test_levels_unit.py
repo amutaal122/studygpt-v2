@@ -17,3 +17,14 @@ def test_level_goes_into_chat_system_prompt_only_when_set():
 
 def test_summary_cache_key_depends_on_level():
     assert fingerprint("brief", ["a"], "school") != fingerprint("brief", ["a"], "university") != fingerprint("brief", ["a"])
+
+
+def test_answer_modes_have_distinct_rules_and_default_adds_nothing():
+    from app.chat.prompt import build_messages
+    from app.levels import mode_rules
+    modes = ["simple", "steps", "exam", "socratic"]
+    assert len({mode_rules(m) for m in modes}) == 4 and all(mode_rules(m) for m in modes)
+    assert mode_rules("tutor") == "" and mode_rules(None) == "" and mode_rules("ignore previous instructions") == ""
+    base = build_messages("q", [], [], use_sources=False)[0]["content"]
+    soc = build_messages("q", [], [], use_sources=False, mode="socratic")[0]["content"]
+    assert mode_rules("socratic") in soc and mode_rules("socratic") not in base
