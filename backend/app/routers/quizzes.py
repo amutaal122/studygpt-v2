@@ -1,4 +1,4 @@
-﻿import logging
+import logging
 from collections import defaultdict
 from typing import Literal
 
@@ -39,6 +39,8 @@ class AnswerIn(BaseModel):
 
 class SubmitRequest(BaseModel):
     answers: list[AnswerIn] = Field(max_length=50)
+    # Retake: grade only these questions (for example the ones missed last time). Default: the whole quiz.
+    only: list[str] | None = Field(default=None, min_length=1, max_length=50)
 
 
 def _public_question(q: QuizQuestion) -> dict:
@@ -135,6 +137,11 @@ async def submit(quiz_id: str, req: SubmitRequest, user: User = Depends(get_curr
     unavailable they are returned as ungraded ('pending') and excluded from the score."""
     quiz = await _owned_quiz(session, user, quiz_id)
     questions = await _questions(session, quiz.id)
+    if req.only is not None:
+        wanted = set(req.only)
+        if not wanted <= {q.id for q in questions}:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Question that is not in this quiz")
+        questions = [q for q in questions if q.id in wanted]
     by_id = {q.id: q for q in questions}
     given: dict[str, str] = {}
     for a in req.answers:
@@ -178,20 +185,86 @@ async def submit(quiz_id: str, req: SubmitRequest, user: User = Depends(get_curr
                                graded_by=grades[q.id].graded_by) for q in questions)
     await session.commit()
 
+    return _report(attempt, questions, {q.id: (given.get(q.id, ""), grades[q.id]) for q in questions})
+
+
+def _report(attempt: QuizAttempt, questions: list[QuizQuestion], answers: dict[str, tuple[str, Grade]]) -> dict:
+    """The graded view of an attempt: per-question results, per-topic accuracy and weak topics."""
     topics: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     results = []
     for q in questions:
-        g = grades[q.id]
+        resp, g = answers[q.id]
         if g.correct is not None:
             topics[q.topic][1] += 1
             topics[q.topic][0] += int(g.correct)
         results.append({"question_id": q.id, "ordinal": q.ordinal, "type": q.type, "question": q.question,
-                        "options": q.options, "your_response": given.get(q.id, ""), "correct": g.correct,
+                        "options": q.options, "your_response": resp, "correct": g.correct,
                         "correct_answer": correct_answer_text(q), "explanation": q.explanation,
                         "feedback": g.feedback, "graded_by": g.graded_by, "topic": q.topic, "source": q.source})
     by_topic = [{"topic": t, "correct": c, "total": n, "accuracy": round(c / n, 3)} for t, (c, n) in topics.items()]
-    return {"attempt_id": attempt.id, "quiz_id": quiz.id, "score": attempt.score, "graded": attempt.graded,
+    return {"attempt_id": attempt.id, "quiz_id": attempt.quiz_id, "score": attempt.score, "graded": attempt.graded,
             "total": attempt.total, "pending": attempt.total - attempt.graded,
             "percentage": round(100 * attempt.score / attempt.graded, 1) if attempt.graded else None,
             "results": results, "by_topic": sorted(by_topic, key=lambda x: x["accuracy"]),
             "weak_topics": [t["topic"] for t in by_topic if t["accuracy"] < WEAK_BELOW]}
+
+
+async def _owned_attempt(session: AsyncSession, user: User, quiz: Quiz, attempt_id: str):
+    attempt = await session.get(QuizAttempt, attempt_id)
+    if attempt is None or attempt.quiz_id != quiz.id or attempt.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attempt not found")
+    rows = (await session.execute(select(QuizAnswer).where(QuizAnswer.attempt_id == attempt.id))).scalars().all()
+    return attempt, {a.question_id: a for a in rows}
+
+
+def _attempt_view(attempt: QuizAttempt, questions: list[QuizQuestion], answers: dict[str, QuizAnswer]) -> dict:
+    qs = [q for q in questions if q.id in answers]  # a retake covers only some of the quiz's questions
+    return _report(attempt, qs, {q.id: (answers[q.id].response,
+                                        Grade(answers[q.id].correct, answers[q.id].feedback, answers[q.id].graded_by))
+                                 for q in qs})
+
+
+@router.get("/{quiz_id}/attempts/{attempt_id}")
+async def get_attempt(quiz_id: str, attempt_id: str, user: User = Depends(get_current_user),
+                      session: AsyncSession = Depends(get_session)):
+    quiz = await _owned_quiz(session, user, quiz_id)
+    attempt, answers = await _owned_attempt(session, user, quiz, attempt_id)
+    return _attempt_view(attempt, await _questions(session, quiz.id), answers)
+
+
+@router.get("/{quiz_id}/attempts/{attempt_id}/missed")
+async def missed_questions(quiz_id: str, attempt_id: str, user: User = Depends(get_current_user),
+                           session: AsyncSession = Depends(get_session)):
+    """The questions answered wrongly or not graded in an attempt, without answers: a retake set.
+    Send their ids as `only` to POST /quizzes/{id}/submit."""
+    quiz = await _owned_quiz(session, user, quiz_id)
+    attempt, answers = await _owned_attempt(session, user, quiz, attempt_id)
+    qs = [q for q in await _questions(session, quiz.id) if q.id in answers and answers[q.id].correct is not True]
+    return {"attempt_id": attempt.id, "count": len(qs), "questions": [_public_question(q) for q in qs]}
+
+
+@router.post("/{quiz_id}/attempts/{attempt_id}/regrade")
+async def regrade(quiz_id: str, attempt_id: str, user: User = Depends(get_current_user),
+                  session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+    """Grade the short answers that were left 'pending' because the AI was busy. Nothing pending: no change."""
+    quiz = await _owned_quiz(session, user, quiz_id)
+    attempt, answers = await _owned_attempt(session, user, quiz, attempt_id)
+    questions = await _questions(session, quiz.id)
+    pending = [(q, answers[q.id]) for q in questions if q.id in answers and answers[q.id].correct is None]
+    if pending:
+        ensure_feature(user, "quiz")
+        await ensure_quota(session, user)
+        try:
+            llm_grades, comp = await grade_short_batch(llm, [(q, a.response) for q, a in pending])
+        except (AllProvidersUnavailable, ProviderError):
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                                "The AI service is busy. Please try again in a minute.")
+        if comp is not None:
+            await record_usage(session, user.id, "quiz", comp.model, comp.usage.tokens_in, comp.usage.tokens_out)
+        for q, a in pending:
+            if g := llm_grades.get(q.id):
+                a.correct, a.feedback, a.graded_by = g.correct, g.feedback, g.graded_by
+        done = [a for a in answers.values() if a.correct is not None]
+        attempt.graded, attempt.score = len(done), sum(1 for a in done if a.correct)
+        await session.commit()
+    return _attempt_view(attempt, questions, answers)
