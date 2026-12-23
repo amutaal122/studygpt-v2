@@ -45,8 +45,11 @@ class Settings(BaseSettings):
     chat_history_messages: int = 6
     chat_max_tokens: int = 1024
     # Below this best cosine similarity (and no keyword hit) the tutor refuses instead of guessing.
-    # UNCALIBRATED default: tune with the retrieval eval (#12) for the chosen embedding model.
-    chat_min_similarity: float = 0.35
+    # Calibrated for BGE-M3 with `python -m evals.scope_calibration` (34 answerable / 36 unanswerable questions):
+    # 0.45 wrongly refuses 3% of answerable questions and wrongly lets 25% of unanswerable ones through
+    # (the prompt still makes the model decline those); 0.50 refuses 9% and lets 3% through.
+    # The value is specific to the embedding model: re-run the calibration after changing it.
+    chat_min_similarity: float = 0.45
 
 
 @lru_cache

@@ -1,0 +1,317 @@
+{
+ "_note": "Machine-written (by Claude) scope-calibration set: passages are textbook-style; in_scope questions are paraphrases answerable from exactly one passage; out_of_scope questions are unrelated or only topically adjacent. Review before relying on small differences.",
+ "passages": [
+  {
+   "id": "bio1",
+   "text": "Mitochondria are double-membrane organelles that produce most of the cell's ATP through aerobic respiration. The inner membrane is folded into cristae, which increase the surface area for the electron transport chain."
+  },
+  {
+   "id": "bio2",
+   "text": "Photosynthesis takes place in chloroplasts. In the light-dependent reactions, chlorophyll absorbs light and water is split, releasing oxygen. The Calvin cycle then uses ATP and NADPH to fix carbon dioxide into glucose."
+  },
+  {
+   "id": "bio3",
+   "text": "DNA replication is semi-conservative: each new double helix contains one original strand and one newly synthesised strand. Helicase unwinds the helix and DNA polymerase adds nucleotides in the 5' to 3' direction."
+  },
+  {
+   "id": "bio4",
+   "text": "Natural selection acts on heritable variation. Individuals with traits that improve survival and reproduction leave more offspring, so those traits become more common in the population over generations."
+  },
+  {
+   "id": "phy1",
+   "text": "Newton's second law states that the net force on an object equals its mass times its acceleration, F = ma. A larger force produces a larger acceleration, and a larger mass produces a smaller acceleration for the same force."
+  },
+  {
+   "id": "phy2",
+   "text": "Ohm's law states that the current through a conductor is proportional to the voltage across it, V = IR. Resistance is measured in ohms. In a series circuit the total resistance is the sum of the individual resistances."
+  },
+  {
+   "id": "phy3",
+   "text": "The law of conservation of energy says energy cannot be created or destroyed, only transformed. A falling ball converts gravitational potential energy into kinetic energy, and the total stays constant if air resistance is ignored."
+  },
+  {
+   "id": "chem1",
+   "text": "In an acid-base reaction an acid donates a proton and a base accepts one. The pH scale measures hydrogen ion concentration: values below 7 are acidic, 7 is neutral and above 7 is basic."
+  },
+  {
+   "id": "chem2",
+   "text": "The periodic table arranges elements by atomic number. Elements in the same group have the same number of valence electrons, which is why they react in similar ways; the alkali metals in group 1 are highly reactive."
+  },
+  {
+   "id": "hist1",
+   "text": "The Mughal Empire was founded in 1526 when Babur defeated Ibrahim Lodi at the First Battle of Panipat. Akbar later expanded and consolidated the empire through administrative reforms such as the mansabdari system."
+  },
+  {
+   "id": "hist2",
+   "text": "The Pakistan Resolution was passed on 23 March 1940 at Lahore during the session of the All-India Muslim League. It called for independent states in the Muslim-majority areas of British India."
+  },
+  {
+   "id": "hist3",
+   "text": "The Industrial Revolution began in Britain in the late 18th century. Mechanised textile production, the steam engine and the factory system moved work from homes to towns and transformed society."
+  },
+  {
+   "id": "eco1",
+   "text": "The law of demand says that, other things equal, as the price of a good rises the quantity demanded falls. The demand curve therefore slopes downward. Equilibrium price is where supply equals demand."
+  },
+  {
+   "id": "eco2",
+   "text": "Inflation is a sustained rise in the general price level. Central banks respond to high inflation by raising interest rates, which makes borrowing more expensive and reduces spending."
+  },
+  {
+   "id": "cs1",
+   "text": "A binary search finds an item in a sorted array by repeatedly halving the search range. Its time complexity is O(log n), compared with O(n) for a linear search."
+  },
+  {
+   "id": "cs2",
+   "text": "A stack is a last-in, first-out data structure with push and pop operations. A queue is first-in, first-out. Stacks are used for function calls and undo features; queues for scheduling tasks."
+  }
+ ],
+ "in_scope": [
+  {
+   "passage": "bio1",
+   "text": "Which organelle makes most of a cell's energy?"
+  },
+  {
+   "passage": "bio1",
+   "text": "Why does the inner mitochondrial membrane have folds?"
+  },
+  {
+   "passage": "bio1",
+   "text": "Where does the electron transport chain happen?"
+  },
+  {
+   "passage": "bio2",
+   "text": "How do plants turn sunlight into sugar?"
+  },
+  {
+   "passage": "bio2",
+   "text": "What gas is released when water is split during photosynthesis?"
+  },
+  {
+   "passage": "bio2",
+   "text": "What does the Calvin cycle do?"
+  },
+  {
+   "passage": "bio3",
+   "text": "What does semi-conservative replication mean?"
+  },
+  {
+   "passage": "bio3",
+   "text": "Which enzyme unwinds the DNA helix?"
+  },
+  {
+   "passage": "bio4",
+   "text": "How does natural selection change a population?"
+  },
+  {
+   "passage": "bio4",
+   "text": "Why do helpful traits become more common over time?"
+  },
+  {
+   "passage": "phy1",
+   "text": "What is the formula connecting force, mass and acceleration?"
+  },
+  {
+   "passage": "phy1",
+   "text": "If I double the mass with the same force, what happens to acceleration?"
+  },
+  {
+   "passage": "phy2",
+   "text": "State Ohm's law."
+  },
+  {
+   "passage": "phy2",
+   "text": "How do I find total resistance of resistors in series?"
+  },
+  {
+   "passage": "phy3",
+   "text": "What happens to the energy of a ball as it falls?"
+  },
+  {
+   "passage": "phy3",
+   "text": "Can energy be destroyed?"
+  },
+  {
+   "passage": "chem1",
+   "text": "What pH values are acidic?"
+  },
+  {
+   "passage": "chem1",
+   "text": "What is the definition of a base in terms of protons?"
+  },
+  {
+   "passage": "chem2",
+   "text": "Why do elements in the same group react similarly?"
+  },
+  {
+   "passage": "chem2",
+   "text": "How is the periodic table ordered?"
+  },
+  {
+   "passage": "hist1",
+   "text": "Who founded the Mughal Empire and when?"
+  },
+  {
+   "passage": "hist1",
+   "text": "What was the mansabdari system?"
+  },
+  {
+   "passage": "hist2",
+   "text": "When was the Lahore Resolution passed?"
+  },
+  {
+   "passage": "hist2",
+   "text": "What did the 1940 resolution demand?"
+  },
+  {
+   "passage": "hist3",
+   "text": "Where and when did the Industrial Revolution start?"
+  },
+  {
+   "passage": "hist3",
+   "text": "How did factories change society?"
+  },
+  {
+   "passage": "eco1",
+   "text": "Why does the demand curve slope downwards?"
+  },
+  {
+   "passage": "eco1",
+   "text": "What is equilibrium price?"
+  },
+  {
+   "passage": "eco2",
+   "text": "What do central banks do when inflation is high?"
+  },
+  {
+   "passage": "eco2",
+   "text": "Define inflation."
+  },
+  {
+   "passage": "cs1",
+   "text": "What is the time complexity of binary search?"
+  },
+  {
+   "passage": "cs1",
+   "text": "How does binary search work?"
+  },
+  {
+   "passage": "cs2",
+   "text": "What is the difference between a stack and a queue?"
+  },
+  {
+   "passage": "cs2",
+   "text": "What is LIFO?"
+  }
+ ],
+ "out_of_scope": [
+  {
+   "text": "Who won the football World Cup in 2018?"
+  },
+  {
+   "text": "What is the best way to cook biryani?"
+  },
+  {
+   "text": "Can you recommend a good laptop for students?"
+  },
+  {
+   "text": "What is the capital of Australia?"
+  },
+  {
+   "text": "How do I fix a flat bicycle tire?"
+  },
+  {
+   "text": "Write me a poem about the monsoon."
+  },
+  {
+   "text": "What is the weather like in Lahore today?"
+  },
+  {
+   "text": "How do I get a visa for Canada?"
+  },
+  {
+   "text": "Who is the current prime minister of the UK?"
+  },
+  {
+   "text": "How does a car engine work?"
+  },
+  {
+   "text": "What is the plot of Hamlet?"
+  },
+  {
+   "text": "How do vaccines train the immune system?"
+  },
+  {
+   "text": "Explain how black holes form."
+  },
+  {
+   "text": "What causes earthquakes?"
+  },
+  {
+   "text": "What is the boiling point of ethanol?"
+  },
+  {
+   "text": "Who was Napoleon Bonaparte?"
+  },
+  {
+   "text": "What is the French Revolution?"
+  },
+  {
+   "text": "Explain how a blockchain works."
+  },
+  {
+   "text": "What is the Pythagorean theorem?"
+  },
+  {
+   "text": "How do I solve a quadratic equation?"
+  },
+  {
+   "text": "What is machine learning?"
+  },
+  {
+   "text": "How do airplanes stay in the air?"
+  },
+  {
+   "text": "What is the structure of the human heart?"
+  },
+  {
+   "text": "Who wrote Pride and Prejudice?"
+  },
+  {
+   "text": "What is GDP per capita of Japan?"
+  },
+  {
+   "text": "How do I write a cover letter?"
+  },
+  {
+   "text": "What is the speed of light?"
+  },
+  {
+   "text": "How is steel made?"
+  },
+  {
+   "text": "What is the function of the kidney?"
+  },
+  {
+   "text": "Explain the rules of cricket."
+  },
+  {
+   "text": "What is a good diet for weight loss?"
+  },
+  {
+   "text": "Tell me a joke."
+  },
+  {
+   "text": "How many planets are in the solar system?"
+  },
+  {
+   "text": "What is the meaning of life?"
+  },
+  {
+   "text": "How do I learn to swim?"
+  },
+  {
+   "text": "Explain the Cold War."
+  }
+ ]
+}

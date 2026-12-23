@@ -19,3 +19,11 @@ def test_harness_metrics_are_consistent_and_hash_is_a_weak_baseline():
     # The hash baseline has no cross-lingual ability: it must not solve the cross-lingual queries,
     # otherwise the eval cannot tell a real multilingual model from keyword overlap.
     assert r["by_query_lang"]["ur"]["recall@1"] < 1.0
+
+
+def test_scope_calibration_sweep_counts_both_error_kinds():
+    from evals.scope_calibration import sweep_at
+
+    pos, neg = [0.3, 0.6, 0.7, 0.8], [0.2, 0.4, 0.5, 0.65]
+    assert sweep_at(pos, neg, 0.45) == (0.25, 0.5)  # 0.3 refused wrongly; 0.5 and 0.65 answered wrongly
+    assert sweep_at(pos, neg, 0.9) == (1.0, 0.0)
