@@ -1,8 +1,10 @@
 """Extract text blocks with page/slide and heading metadata from uploaded files."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+from app.ingestion.ocr import Ocr
 
 
 class UnsupportedFormat(Exception):
@@ -21,6 +23,15 @@ class Block:
     is_slide: bool = False  # slides are kept as one chunk each
 
 
+@dataclass
+class ParseResult:
+    blocks: list[Block]
+    notes: list[str] = field(default_factory=list)  # things the student should know, e.g. "only 100 pages were read"
+
+
+_MIN_PAGE_TEXT = 10  # a page with fewer characters than this is treated as scanned
+
+
 def _parse_txt(path: Path) -> list[Block]:
     raw = path.read_bytes()
     try:
@@ -31,16 +42,25 @@ def _parse_txt(path: Path) -> list[Block]:
     return [Block(p.strip()) for p in re.split(r"\n\s*\n", text) if p.strip()]
 
 
-def _parse_pdf(path: Path) -> list[Block]:
+def _parse_pdf(path: Path, ocr: Ocr | None = None, notes: list[str] | None = None) -> list[Block]:
     import pymupdf
 
     blocks: list[Block] = []
+    scanned = skipped = 0
     with pymupdf.open(path) as pdf:
         for i, page in enumerate(pdf, start=1):
             text = page.get_text("text").strip()
+            if len(text) < _MIN_PAGE_TEXT and ocr is not None and ocr.available:
+                if scanned >= ocr.max_pages:
+                    skipped += 1
+                    continue
+                scanned += 1
+                text = ocr.read_page(page)
             if text:
                 blocks.append(Block(text, page=i))
-    return blocks  # scanned pages yield no text; OCR is a later step (Pro feature)
+    if skipped and notes is not None:
+        notes.append(f"Only the first {scanned} scanned pages were read; {skipped} more were skipped.")
+    return blocks
 
 
 def _parse_docx(path: Path) -> list[Block]:
@@ -85,14 +105,22 @@ def _parse_pptx(path: Path) -> list[Block]:
 _PARSERS = {"txt": _parse_txt, "pdf": _parse_pdf, "docx": _parse_docx, "pptx": _parse_pptx}
 
 
-def parse_file(path: str | Path, ext: str) -> list[Block]:
+def parse_file(path: str | Path, ext: str, ocr: Ocr | None = None) -> list[Block]:
+    return parse_file_ex(path, ext, ocr).blocks
+
+
+def parse_file_ex(path: str | Path, ext: str, ocr: Ocr | None = None) -> ParseResult:
     ext = ext.lower()
     if ext in ("doc", "ppt"):
         raise UnsupportedFormat(f"Legacy .{ext} files are not supported yet. Please save as .{ext}x and re-upload.")
     parser = _PARSERS.get(ext)
     if parser is None:
         raise UnsupportedFormat(f"Unsupported file type: {ext}")
-    blocks = parser(Path(path))
+    notes: list[str] = []
+    blocks = parser(Path(path), ocr, notes) if ext == "pdf" else parser(Path(path))
     if not blocks:
-        raise NoTextFound("No extractable text found (scanned documents need OCR, which is not enabled yet).")
-    return blocks
+        if ext == "pdf" and (ocr is None or not ocr.available):
+            raise NoTextFound("This PDF looks scanned (no selectable text) and text recognition (OCR) is not "
+                              "available on this server. Upload a text-based PDF or a DOCX/TXT version.")
+        raise NoTextFound("No readable text found in this file.")
+    return ParseResult(blocks, notes)

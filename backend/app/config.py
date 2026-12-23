@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     llm_cooldown_s: float = 60.0
     llm_first_token_timeout_s: float = 25.0
 
+    # OCR for scanned PDFs (needs the Tesseract program; see app/ingestion/ocr.py). Languages not installed are skipped.
+    ocr_enabled: bool = True
+    ocr_languages: str = "eng+urd+ara"
+    ocr_dpi: int = 200
+    ocr_max_pages: int = 100  # scanned pages read per document; the rest are skipped and the student is told
+    ocr_page_timeout_s: float = 90.0
+
     # Chat behaviour
     chat_top_k: int = 6
     chat_history_messages: int = 6
