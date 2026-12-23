@@ -48,16 +48,18 @@ async def hybrid_search(
 ) -> SearchResult:
     qvec = await anyio.to_thread.run_sync(embedder.embed_query, query)
 
-    def scoped(stmt):
+    def scoped(stmt, vectors: bool = False):
         stmt = stmt.join(Document, Document.id == Chunk.document_id).where(
             Document.user_id == user_id, Document.status == "ready")
         if document_ids:
             stmt = stmt.where(Document.id.in_(document_ids))
+        if vectors:  # vectors from a different model are not comparable: never mix them
+            stmt = stmt.where(Document.embedder == embedder.name)
         return stmt
 
     dist = Chunk.embedding.cosine_distance(qvec).label("dist")
     vec_rows = (await session.execute(
-        scoped(select(Chunk, Document.filename, dist)).order_by(dist).limit(candidates)
+        scoped(select(Chunk, Document.filename, dist), vectors=True).order_by(dist).limit(candidates)
     )).all()
 
     tsq = func.websearch_to_tsquery("simple", query)

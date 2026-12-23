@@ -36,7 +36,7 @@ async def ingest_document(session: AsyncSession, document_id: str, embedder: Emb
             Chunk(document_id=doc.id, ordinal=i, text=c.text, page=c.page, heading=c.heading, embedding=v)
             for i, (c, v) in enumerate(zip(chunks, vectors))
         )
-        doc.status = "ready"
+        doc.status, doc.embedder = "ready", embedder.name
         await session.commit()
         log.info("ingest: document %s ready (%d chunks)", doc.id, len(chunks))
     except (UnsupportedFormat, NoTextFound) as e:

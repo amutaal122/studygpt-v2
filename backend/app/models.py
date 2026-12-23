@@ -86,6 +86,7 @@ class Document(Base):
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     storage_path: Mapped[str] = mapped_column(String(512))
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending, processing, ready, failed
+    embedder: Mapped[str | None] = mapped_column(String(96), nullable=True)  # model that produced its vectors
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

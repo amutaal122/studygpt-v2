@@ -15,8 +15,8 @@ pytest.importorskip("sentence_transformers")
 from app.ingestion.embedder import SentenceTransformerEmbedder  # noqa: E402
 
 MODELS = [
-    pytest.param("BAAI/bge-m3", 1024, id="bge-m3"),
-    pytest.param("google/embeddinggemma-2", 768, id="embeddinggemma-2"),
+    pytest.param(("BAAI/bge-m3", 1024), id="bge-m3"),
+    pytest.param(("google/embeddinggemma-2", 768), id="embeddinggemma-2"),
 ]
 
 

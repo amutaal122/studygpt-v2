@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     allowed_extensions: tuple[str, ...] = ("pdf", "doc", "docx", "ppt", "pptx", "txt")
     embedding_dim: int = 1024  # BGE-M3
-    embedder_backend: str = "hash"  # "hash" (dev/test only, not semantic) | "sentence-transformers"
+    embedder_backend: str = "sentence-transformers"  # "hash" is for tests only: it is not semantic
     embedder_model: str = "BAAI/bge-m3"  # or "google/embeddinggemma-2" (768-dim; needs a vector(768) migration)
     embedder_truncate_dim: int | None = None  # Matryoshka truncation (EmbeddingGemma: 512/256/128)
     embedder_max_seq_length: int = 512
