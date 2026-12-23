@@ -1,10 +1,12 @@
 "use client";
 
-import { ClipboardCheck, FileText, Layers, LogOut, MessageSquare, PanelLeft, ScrollText, SquarePen } from "lucide-react";
+import { ClipboardCheck, FileText, Layers, LogOut, MessageSquare, PanelLeft, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
 import { useApp } from "./AppContext";
 import { useAuth } from "@/lib/auth";
+import { api, ApiError, type Conversation } from "@/lib/api";
 
 const NAV = [
   { href: "/documents", label: "Documents", icon: FileText },
@@ -12,6 +14,66 @@ const NAV = [
   { href: "/flashcards", label: "Flashcards", icon: Layers },
   { href: "/quiz", label: "Quizzes", icon: ClipboardCheck },
 ];
+
+function ChatRow({ c, active, onNavigate }: { c: Conversation; active: boolean; onNavigate: () => void }) {
+  const { refreshConversations } = useApp();
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(c.title);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    const next = title.trim();
+    setEditing(false);
+    if (!next || next === c.title) { setTitle(c.title); return; }
+    try {
+      await api(`/conversations/${c.id}`, { method: "PATCH", body: JSON.stringify({ title: next }) });
+      refreshConversations();
+    } catch (e) {
+      setTitle(c.title);
+      setError(e instanceof ApiError ? e.message : "Could not rename the chat.");
+    }
+  };
+
+  const del = async () => {
+    if (!window.confirm(`Delete "${c.title}"? This cannot be undone.`)) return;
+    try {
+      await api(`/conversations/${c.id}`, { method: "DELETE" });
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) {
+        setError(e instanceof ApiError ? e.message : "Could not delete the chat.");
+        return;
+      }
+    }
+    refreshConversations();
+    if (active) router.push("/");
+  };
+
+  const btn = "rounded p-1 text-muted hover:bg-white/10 hover:text-white";
+  return (
+    <li className="group relative">
+      {editing ? (
+        <input autoFocus value={title} maxLength={200} aria-label="Chat title"
+          onChange={(e) => setTitle(e.target.value)} onBlur={save}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTitle(c.title); setEditing(false); } }}
+          className="w-full rounded-lg border border-line bg-black px-3 py-2 text-sm outline-none focus:border-white/40" />
+      ) : (
+        <>
+          <Link href={`/c/${c.id}`} onClick={onNavigate} title={c.title}
+            className={`flex items-center gap-2 rounded-lg px-3 py-2 pr-16 text-sm hover:bg-white/10 ${active ? "bg-white/10" : ""}`}>
+            <MessageSquare className="size-4 shrink-0 text-muted" />
+            <span className="truncate">{c.title}</span>
+          </Link>
+          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 gap-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+            <button aria-label={`Rename ${c.title}`} title="Rename" className={btn} onClick={() => { setError(null); setEditing(true); }}><Pencil className="size-3.5" /></button>
+            <button aria-label={`Delete ${c.title}`} title="Delete" className={`${btn} hover:text-red-300`} onClick={del}><Trash2 className="size-3.5" /></button>
+          </div>
+        </>
+      )}
+      {error && <p role="alert" className="px-3 pb-1 text-xs text-red-300">{error}</p>}
+    </li>
+  );
+}
 
 export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavigate: () => void }) {
   const pathname = usePathname();
@@ -48,13 +110,7 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
         ) : (
           <ul className="space-y-0.5">
             {conversations.map((c) => (
-              <li key={c.id}>
-                <Link href={`/c/${c.id}`} onClick={onNavigate} title={c.title}
-                  className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-white/10 ${pathname === `/c/${c.id}` ? "bg-white/10" : ""}`}>
-                  <MessageSquare className="size-4 shrink-0 text-muted" />
-                  <span className="truncate">{c.title}</span>
-                </Link>
-              </li>
+              <ChatRow key={c.id} c={c} active={pathname === `/c/${c.id}`} onNavigate={onNavigate} />
             ))}
           </ul>
         )}
