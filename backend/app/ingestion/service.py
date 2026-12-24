@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ingestion.chunker import chunk_blocks
 from app.ingestion.embedder import Embedder
-from app.ingestion.parsers import NoTextFound, UnsupportedFormat, parse_file
+from app.ingestion.ocr import Ocr
+from app.ingestion.parsers import NoTextFound, UnsupportedFormat, parse_file_ex
 from app.models import Chunk, Document
 
 log = logging.getLogger("studygpt.ingestion")
@@ -14,7 +15,7 @@ _EMBED_BATCH = 32
 
 
 async def ingest_document(session: AsyncSession, document_id: str, embedder: Embedder,
-                          max_chars: int = 1500) -> None:
+                          max_chars: int = 1500, ocr: Ocr | None = None) -> None:
     """parse -> chunk -> embed -> store. Idempotent: replaces any existing chunks. Never raises."""
     doc = await session.get(Document, document_id)
     if doc is None:
@@ -24,7 +25,8 @@ async def ingest_document(session: AsyncSession, document_id: str, embedder: Emb
     await session.commit()
 
     try:
-        blocks = await anyio.to_thread.run_sync(parse_file, doc.storage_path, doc.extension)
+        parsed = await anyio.to_thread.run_sync(parse_file_ex, doc.storage_path, doc.extension, ocr)
+        blocks = parsed.blocks
         chunks = chunk_blocks(blocks, max_chars=max_chars)
         texts = [c.text for c in chunks]
         vectors: list[list[float]] = []
@@ -37,6 +39,7 @@ async def ingest_document(session: AsyncSession, document_id: str, embedder: Emb
             for i, (c, v) in enumerate(zip(chunks, vectors))
         )
         doc.status, doc.embedder = "ready", embedder.name
+        doc.error = " ".join(parsed.notes) or None  # a note on a ready document, e.g. skipped pages
         await session.commit()
         log.info("ingest: document %s ready (%d chunks)", doc.id, len(chunks))
     except (UnsupportedFormat, NoTextFound) as e:
