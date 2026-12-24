@@ -114,6 +114,59 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class Quiz(Base):
+    __tablename__ = "quizzes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    difficulty: Mapped[str] = mapped_column(String(16))  # easy | medium | hard
+    document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    requested: Mapped[int] = mapped_column(Integer)  # questions asked for (may exceed those produced)
+    model: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class QuizQuestion(Base):
+    __tablename__ = "quiz_questions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    quiz_id: Mapped[str] = mapped_column(ForeignKey("quizzes.id", ondelete="CASCADE"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    type: Mapped[str] = mapped_column(String(8))  # mcq | tf | short
+    question: Mapped[str] = mapped_column(Text)
+    options: Mapped[list] = mapped_column(JSON, default=list)  # mcq only (already shuffled)
+    answer: Mapped[str] = mapped_column(Text)  # mcq: option index "0".."3"; tf: "true"/"false"; short: expected answer
+    key_points: Mapped[list] = mapped_column(JSON, default=list)  # short only
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    topic: Mapped[str] = mapped_column(String(120), default="")
+    source: Mapped[dict] = mapped_column(JSON, default=dict)  # document_id, filename, page, heading, quote
+
+
+class QuizAttempt(Base):
+    __tablename__ = "quiz_attempts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    quiz_id: Mapped[str] = mapped_column(ForeignKey("quizzes.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    score: Mapped[int] = mapped_column(Integer)
+    graded: Mapped[int] = mapped_column(Integer)  # questions graded (excludes ungraded short answers)
+    total: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class QuizAnswer(Base):
+    __tablename__ = "quiz_answers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("quiz_attempts.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[str] = mapped_column(ForeignKey("quiz_questions.id", ondelete="CASCADE"), index=True)
+    response: Mapped[str] = mapped_column(Text)
+    correct: Mapped[bool | None] = mapped_column(nullable=True)  # None = could not be graded yet
+    feedback: Mapped[str] = mapped_column(Text, default="")
+    graded_by: Mapped[str] = mapped_column(String(8), default="auto")  # auto | llm | pending
+
+
 class Chunk(Base):
     __tablename__ = "chunks"
     __table_args__ = (
