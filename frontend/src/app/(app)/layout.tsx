@@ -8,12 +8,15 @@ import { Sidebar } from "@/components/Sidebar";
 import { OfflineBanner } from "@/components/Pwa";
 import { TaskTray } from "@/components/TaskTray";
 import { useAuth } from "@/lib/auth";
+import { useHotkeys } from "@/lib/useHotkeys";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { session, loading } = useAuth();
   // null = default (open on desktop, closed on mobile, decided by CSS); true/false = the student's choice.
   const [open, setOpen] = useState<boolean | null>(null);
+
+  useHotkeys(() => { if (open === true) setOpen(false); });
 
   useEffect(() => {
     if (!loading && !session) router.replace("/login");

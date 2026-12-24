@@ -34,6 +34,7 @@ class NoteCreate(BaseModel):
 class NotePatch(BaseModel):
     title: str | None = Field(default=None, max_length=400)
     content: str | None = Field(default=None, max_length=MAX_CONTENT)
+    pinned: bool | None = None
 
     @field_validator("title")
     @classmethod
@@ -52,7 +53,7 @@ class AssistRequest(BaseModel):
 
 
 def _out(n: Note, full: bool = True) -> dict:
-    out = {"id": n.id, "title": n.title, "updated_at": n.updated_at, "created_at": n.created_at}
+    out = {"id": n.id, "title": n.title, "pinned": n.pinned, "updated_at": n.updated_at, "created_at": n.created_at}
     out.update({"content": n.content} if full else {"preview": " ".join(n.content.split())[:120]})
     return out
 
@@ -66,7 +67,7 @@ async def _own(session: AsyncSession, user: User, note_id: str) -> Note:
 
 @router.get("")
 async def list_notes(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
-    rows = await session.execute(select(Note).where(Note.user_id == user.id).order_by(Note.updated_at.desc()).limit(MAX_NOTES))
+    rows = await session.execute(select(Note).where(Note.user_id == user.id).order_by(Note.pinned.desc(), Note.updated_at.desc()).limit(MAX_NOTES))
     return [_out(n, full=False) for n in rows.scalars().all()]
 
 
@@ -94,6 +95,8 @@ async def update_note(note_id: str, req: NotePatch, user: User = Depends(get_cur
         n.title = req.title
     if req.content is not None:
         n.content = req.content
+    if req.pinned is not None:
+        n.pinned = req.pinned
     await session.commit()
     await session.refresh(n)
     return _out(n)

@@ -47,7 +47,7 @@ export default function SearchPage() {
       <div className="relative mb-6">
         <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
         <input autoFocus dir="auto" value={query} onChange={(e) => onChange(e.target.value)}
-          placeholder="Search documents, notes, summaries, flashcards, chats…"
+          placeholder="Search documents, notes, summaries, flashcards, chats… (Ctrl+K)"
           className="w-full rounded-2xl border border-line bg-transparent py-3 pl-10 pr-4 text-sm outline-none focus:border-white/40" />
       </div>
 

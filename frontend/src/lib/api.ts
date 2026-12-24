@@ -86,8 +86,8 @@ export type Progress = {
   quizzes: { attempts_30d: number; average_percent_30d: number | null; weak_topics: WeakTopic[] };
   documents_ready: number;
 };
-export type NoteItem = { id: string; title: string; preview: string; updated_at: string };
-export type Note = { id: string; title: string; content: string; updated_at: string; created_at: string };
+export type NoteItem = { id: string; title: string; preview: string; pinned: boolean; updated_at: string };
+export type Note = { id: string; title: string; content: string; pinned: boolean; updated_at: string; created_at: string };
 export type PlanTask = { id: string; kind: "study" | "flashcards" | "revise" | "quiz"; text: string; done: boolean };
 export type PlanDay = { date: string; minutes: number; tasks: PlanTask[] };
 export type PlanItem = {
