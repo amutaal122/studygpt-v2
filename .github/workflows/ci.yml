@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets-scan:
+    name: No provider keys in the repo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look for real-looking API keys in tracked files
+        run: |
+          # Groq (gsk_), OpenRouter (sk-or-v1-), Google (AIza / AQ.), Supabase secret keys, private keys.
+          if git grep -nIE 'gsk_[A-Za-z0-9]{20,}|sk-or-v1-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|AQ\.[A-Za-z0-9_-]{30,}|sb_secret_[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----' -- . ':!.github'; then
+            echo "::error::Possible secret committed. Use environment variables and rotate the key."
+            exit 1
+          fi
+
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: studygpt
+          POSTGRES_PASSWORD: studygpt
+          POSTGRES_DB: studygpt
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U studygpt" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Tests (real Postgres + pgvector; hash embedder, fake LLMs, no network)
+        run: python -m pytest -q
+      - name: Migrations match the models
+        env:
+          STUDYGPT_DATABASE_URL: postgresql+asyncpg://studygpt:studygpt@localhost:5432/studygpt
+        run: |
+          python -m alembic upgrade head
+          python -m alembic check
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
