@@ -114,6 +114,139 @@ async def weak_topics(user: User = Depends(get_current_user), session: AsyncSess
     return sorted(out, key=lambda x: (x["accuracy"], -x["total"]))
 
 
+class _TopicAnalytics(BaseModel):
+    topic: str
+    correct: int
+    total: int
+    accuracy: float
+    trend: str  # improving | declining | stable
+
+
+class _DifficultyBucket(BaseModel):
+    attempts: int
+    avg_score: float
+
+
+class _ScorePoint(BaseModel):
+    date: str
+    score: float
+    quiz_title: str
+
+
+class AnalyticsOut(BaseModel):
+    attempts_total: int
+    average_score: float
+    best_score: float
+    scores_over_time: list[_ScorePoint]
+    by_difficulty: dict[str, _DifficultyBucket]
+    by_topic: list[_TopicAnalytics]
+    recent_streaks: dict[str, int]
+
+
+@router.get("/analytics")
+async def quiz_analytics(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    """Detailed quiz performance analytics across all attempts."""
+    attempts = list((await session.execute(
+        select(QuizAttempt).where(QuizAttempt.user_id == user.id).order_by(QuizAttempt.created_at)
+    )).scalars().all())
+
+    if not attempts:
+        return AnalyticsOut(
+            attempts_total=0, average_score=0, best_score=0, scores_over_time=[],
+            by_difficulty={}, by_topic=[], recent_streaks={"current_correct": 0, "best_correct": 0},
+        )
+
+    quiz_ids = list({a.quiz_id for a in attempts})
+    quizzes_rows = (await session.execute(select(Quiz).where(Quiz.id.in_(quiz_ids)))).scalars().all()
+    quiz_map = {q.id: q for q in quizzes_rows}
+
+    percentages = []
+    scores_over_time: list[dict] = []
+    for a in attempts:
+        pct = round(100 * a.score / a.graded, 1) if a.graded else 0.0
+        percentages.append(pct)
+        q = quiz_map.get(a.quiz_id)
+        scores_over_time.append({
+            "date": a.created_at.strftime("%Y-%m-%d"),
+            "score": pct,
+            "quiz_title": q.title if q else "Unknown",
+        })
+
+    by_diff: dict[str, list[float]] = defaultdict(list)
+    for a in attempts:
+        q = quiz_map.get(a.quiz_id)
+        if q:
+            pct = round(100 * a.score / a.graded, 1) if a.graded else 0.0
+            by_diff[q.difficulty].append(pct)
+    by_difficulty = {
+        d: {"attempts": len(scores), "avg_score": round(sum(scores) / len(scores), 1)}
+        for d, scores in by_diff.items()
+    }
+
+    attempt_ids = [a.id for a in attempts]
+    answer_rows = (await session.execute(
+        select(QuizAnswer.question_id, QuizAnswer.correct, QuizAnswer.attempt_id)
+        .where(QuizAnswer.attempt_id.in_(attempt_ids), QuizAnswer.correct.is_not(None))
+    )).all()
+
+    question_ids = list({r[0] for r in answer_rows})
+    if question_ids:
+        q_rows = (await session.execute(
+            select(QuizQuestion.id, QuizQuestion.topic).where(QuizQuestion.id.in_(question_ids))
+        )).all()
+        q_topic = {qid: topic for qid, topic in q_rows}
+    else:
+        q_topic = {}
+
+    attempt_order = {a.id: i for i, a in enumerate(attempts)}
+    topic_answers: dict[str, list[bool]] = defaultdict(list)
+    sorted_answers = sorted(answer_rows, key=lambda r: attempt_order.get(r[2], 0))
+    for qid, correct, _aid in sorted_answers:
+        topic = q_topic.get(qid, "")
+        topic_answers[topic].append(bool(correct))
+
+    by_topic: list[dict] = []
+    for topic, answers in topic_answers.items():
+        total = len(answers)
+        correct_count = sum(answers)
+        accuracy = round(correct_count / total, 3) if total else 0
+        if len(answers) >= 10:
+            recent = answers[-5:]
+            prior = answers[-10:-5]
+            recent_acc = sum(recent) / 5
+            prior_acc = sum(prior) / 5
+            trend = "improving" if recent_acc > prior_acc else ("declining" if recent_acc < prior_acc else "stable")
+        else:
+            trend = "stable"
+        by_topic.append({"topic": topic, "correct": correct_count, "total": total, "accuracy": accuracy, "trend": trend})
+    by_topic.sort(key=lambda x: (-x["accuracy"], -x["total"]))
+
+    all_correct = [bool(c) for _, c, _ in sorted_answers]
+    current = 0
+    for v in reversed(all_correct):
+        if v:
+            current += 1
+        else:
+            break
+    best = run = 0
+    for v in all_correct:
+        if v:
+            run += 1
+            best = max(best, run)
+        else:
+            run = 0
+
+    return AnalyticsOut(
+        attempts_total=len(attempts),
+        average_score=round(sum(percentages) / len(percentages), 1),
+        best_score=max(percentages),
+        scores_over_time=scores_over_time,
+        by_difficulty=by_difficulty,
+        by_topic=by_topic,
+        recent_streaks={"current_correct": current, "best_correct": best},
+    )
+
+
 @router.get("/{quiz_id}")
 async def get_quiz(quiz_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
     quiz = await _owned_quiz(session, user, quiz_id)

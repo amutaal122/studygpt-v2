@@ -1,9 +1,9 @@
 "use client";
 
-import { Layers, Loader2 } from "lucide-react";
+import { Layers, Loader2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useBackgroundJob } from "@/components/AppContext";
 import { BackgroundHint, btnGhost, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner } from "@/components/ui";
 import { api, type DeckListItem, type FlashStats, type Level } from "@/lib/api";
@@ -16,7 +16,9 @@ export default function FlashcardsPage() {
   const [docs, setDocs] = useState<string[]>([]);
   const [n, setN] = useState(10);
   const [level, setLevel] = useState<Level | "">("");
+  const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -24,6 +26,23 @@ export default function FlashcardsPage() {
     api<FlashStats>("/flashcards/stats").then((r) => alive && setStats(r)).catch(() => {});
     return () => { alive = false; };
   }, []);
+
+  async function handleImport(ev: React.ChangeEvent<HTMLInputElement>) {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    ev.target.value = "";
+    setImporting(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const d = await api<{ id: string }>("/flashcards/decks/import", { method: "POST", body: form });
+      router.push(`/flashcards/${d.id}`);
+    } catch (e) {
+      setError(errorMessage(e));
+      setImporting(false);
+    }
+  }
 
   function create(e: React.FormEvent) {
     e.preventDefault();
@@ -61,10 +80,18 @@ export default function FlashcardsPage() {
           <Field label="Level"><Select value={level} onChange={setLevel} options={LEVEL_OPTIONS} /></Field>
         </div>
         <DocPicker value={docs} onChange={setDocs} />
-        <button disabled={busy} className={btnPrimary}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
-          {busy ? "Making cards…" : "Make flashcards"}
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button disabled={busy} className={btnPrimary}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
+            {busy ? "Making cards…" : "Make flashcards"}
+          </button>
+          <button type="button" disabled={importing} onClick={() => fileRef.current?.click()}
+            className={`${btnGhost} pointer-coarse:min-h-11`}>
+            {importing ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
+            {importing ? "Importing…" : "Import CSV / TSV"}
+          </button>
+          <input ref={fileRef} type="file" accept=".csv,.tsv,.txt" className="hidden" onChange={handleImport} />
+        </div>
         {busy && <p className="text-xs text-muted"><BackgroundHint /></p>}
       </form>
 

@@ -1,8 +1,11 @@
+import csv
+import io
 import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import PurePosixPath
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -106,6 +109,65 @@ async def create_deck(req: DeckRequest, user: User = Depends(require_feature("fl
                                                          "Try again or choose a different document.")
     return {"id": deck.id, "title": deck.title, "count": len(cards), "requested": req.n_cards,
             "cards": [_card_out(c) for c in cards]}
+
+
+MAX_IMPORT_BYTES = 2 * 1024 * 1024  # 2 MB
+MAX_IMPORT_CARDS = 500
+_HEADER_NAMES = {"front", "back", "topic"}
+
+
+@router.post("/decks/import", status_code=status.HTTP_201_CREATED)
+async def import_deck(file: UploadFile, user: User = Depends(require_feature("flashcards")),
+                      session: AsyncSession = Depends(get_session)):
+    raw = await file.read()
+    if len(raw) > MAX_IMPORT_BYTES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "File too large (max 2 MB)")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "File must be UTF-8 encoded")
+
+    dialect = csv.Sniffer().sniff(text[:2048], delimiters="\t,") if text.strip() else None
+    if dialect is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Empty or unreadable file")
+
+    reader = csv.reader(io.StringIO(text), dialect)
+    rows = list(reader)
+    if not rows:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Empty file")
+
+    start = 0
+    if len(rows[0]) >= 2 and {c.strip().lower() for c in rows[0][:3] if c.strip()} <= _HEADER_NAMES:
+        start = 1
+
+    data_rows = [r for r in rows[start:] if any(c.strip() for c in r)]
+    if not data_rows:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "No cards found in file")
+    if len(data_rows) > MAX_IMPORT_CARDS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"Too many cards ({len(data_rows)}). Maximum is {MAX_IMPORT_CARDS}")
+
+    for i, r in enumerate(data_rows):
+        if len(r) < 2 or not r[0].strip() or not r[1].strip():
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                f"Row {start + i + 1}: front and back are required")
+
+    await _check_card_cap(session, user, len(data_rows))
+
+    title = PurePosixPath(file.filename or "Import").stem or "Import"
+    deck = Deck(user_id=user.id, title=title)
+    session.add(deck)
+    await session.flush()
+
+    cards = []
+    for idx, r in enumerate(data_rows):
+        card = Card(deck_id=deck.id, user_id=user.id, ordinal=idx + 1,
+                    front=r[0].strip()[:600], back=r[1].strip()[:1200],
+                    topic=(r[2].strip()[:120] if len(r) > 2 else ""), source={})
+        session.add(card)
+        cards.append(card)
+    await session.commit()
+    return {"id": deck.id, "title": deck.title, "count": len(cards)}
 
 
 @router.get("/decks")

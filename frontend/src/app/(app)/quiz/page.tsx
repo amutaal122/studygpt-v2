@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, ClipboardCheck, Clock, Layers, Loader2, Timer, XCircle } from "lucide-react";
+import { BarChart3, CheckCircle2, ClipboardCheck, Clock, Layers, Loader2, Timer, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -103,7 +103,7 @@ function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz, pace: numb
   }
 
   return (
-    <Page title="Quizzes">
+    <Page title="Quizzes" action={<Link href="/quiz/analytics" className="pointer-coarse:min-h-11 inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm transition hover:bg-white/10"><BarChart3 className="size-4" /> Analytics</Link>}>
       {(error ?? notice) && <ErrorBox>{error ?? notice}</ErrorBox>}
       <form onSubmit={create} className={`${card} mb-8 space-y-4`}>
         <div className="grid gap-4 sm:grid-cols-3">

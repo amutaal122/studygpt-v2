@@ -79,6 +79,16 @@ export type QuizSubmitResult = {
   by_topic: { topic: string; correct: number; total: number; accuracy: number }[];
   weak_topics: string[];
 };
+export type QuizAnalyticsTopic = { topic: string; correct: number; total: number; accuracy: number; trend: "improving" | "declining" | "stable" };
+export type QuizAnalytics = {
+  attempts_total: number;
+  average_score: number;
+  best_score: number;
+  scores_over_time: { date: string; score: number; quiz_title: string }[];
+  by_difficulty: Record<string, { attempts: number; avg_score: number }>;
+  by_topic: QuizAnalyticsTopic[];
+  recent_streaks: { current_correct: number; best_correct: number };
+};
 export type Progress = {
   streak: { current_days: number; longest_days: number; studied_today: boolean };
   activity: { date: string; reviews: number; quizzes: number; questions: number }[];
