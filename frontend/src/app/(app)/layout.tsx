@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppProvider } from "@/components/AppContext";
 import { Sidebar } from "@/components/Sidebar";
+import { OfflineBanner } from "@/components/Pwa";
 import { TaskTray } from "@/components/TaskTray";
 import { useAuth } from "@/lib/auth";
 
@@ -45,7 +46,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </button>
           )}
           <TaskTray />
-          {children}
+          {/* The page takes the space left above the offline bar, so the bar never covers the chat box. */}
+          <div className="min-h-0 flex-1">{children}</div>
+          <OfflineBanner />
         </main>
       </div>
     </AppProvider>

@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type Conversation, type Level, type Usage } from "@/lib/api";
+import { showNotification } from "@/lib/pwa";
 import { errorMessage } from "./ui";
 
 /** A long AI job (summary, quiz, deck, plan) that keeps running while the student does other things. */
@@ -30,14 +31,10 @@ type Ctx = {
 const AppCtx = createContext<Ctx | null>(null);
 const MAX_TASKS = 10;
 
-/** Desktop browsers only: phone browsers need a service worker for notifications, and this app has none. */
-export const canNotify = () =>
-  typeof window !== "undefined" && "Notification" in window && window.matchMedia?.("(pointer: fine)").matches === true;
-
-function notify(title: string, body: string) {
+/** Only when the student is looking elsewhere: in this tab the tray already shows it. */
+function notify(tag: string, title: string, body: string, url?: string) {
   if (typeof document === "undefined" || !document.hidden) return;
-  if (!canNotify() || Notification.permission !== "granted") return;
-  try { new Notification(title, { body, tag: "studygpt-task" }); } catch { /* the tray still shows it */ }
+  void showNotification(title, body, url, `studygpt-${tag}`);
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -82,14 +79,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     const done = run().then(
       (r) => {
-        patch(id, { status: "done", href: href(r) });
+        const link = href(r);
+        patch(id, { status: "done", href: link });
         refreshUsage();
-        notify("StudyGPT: ready", `${label} is ready.`);
+        notify(id, "StudyGPT: ready", `${label} is ready. Tap to open it.`, link);
         return r;
       },
       (e: unknown) => {
         patch(id, { status: "error", error: errorMessage(e) });
-        notify("StudyGPT: failed", `${label} did not finish.`);
+        notify(id, "StudyGPT: failed", `${label} did not finish.`);
         throw e;
       },
     );

@@ -3,7 +3,8 @@
 import { Bell, CheckCircle2, ChevronDown, Loader2, X, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { canNotify, useApp } from "./AppContext";
+import { canNotify } from "@/lib/pwa";
+import { useApp } from "./AppContext";
 
 const subscribe = () => () => {};
 const canAsk = () => canNotify() && Notification.permission === "default";
