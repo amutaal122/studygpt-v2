@@ -4,6 +4,7 @@ import { ArrowLeft, Check, Copy, Download, FileText, Printer, Trash2 } from "luc
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { AudioOverview } from "@/components/AudioOverview";
 import { Markdown } from "@/components/Markdown";
 import { MindMap } from "@/components/MindMap";
 import { ShareButton } from "@/components/ShareButton";
@@ -55,7 +56,7 @@ export default function SummaryPage() {
     <Page title={s?.title ?? "Summary"} action={
       s && (
         <div className="flex flex-wrap gap-2 print:hidden" role="toolbar" aria-label="Summary actions">
-          <SpeakButton text={s.content} className={btnGhost} label="Listen" />
+          {s.kind !== "audio" && <SpeakButton text={s.content} className={btnGhost} label="Listen" />}
           <button onClick={() => downloadText(fileName(s.title, "md"), `# ${s.title}\n\n${s.content}\n`)} aria-label="Download as Markdown" title="Download (.md)" className={btnGhost}><Download className="size-4" /></button>
           <button onClick={() => window.print()} aria-label="Print or save as PDF" title="Print / save as PDF" className={btnGhost}><Printer className="size-4" /></button>
           <ShareButton kind="summary" itemId={id} />
@@ -83,7 +84,8 @@ export default function SummaryPage() {
               </button>
             </>
           )}
-          {(s.kind !== "mind_map" || mapNodes.length === 0 || outline) && <Markdown text={s.content} sources={s.sources} />}
+          {s.kind === "audio" && <AudioOverview content={s.content} sources={s.sources} />}
+          {s.kind !== "audio" && (s.kind !== "mind_map" || mapNodes.length === 0 || outline) && <Markdown text={s.content} sources={s.sources} />}
           {s.sources.length > 0 && (
             <ul className="mt-8 flex flex-wrap gap-2 border-t border-line pt-4" aria-label="Sources">
               {s.sources.map((x) => (

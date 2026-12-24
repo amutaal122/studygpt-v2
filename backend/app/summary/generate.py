@@ -33,7 +33,18 @@ KINDS = {
                  "top-level bullet naming the whole subject, then 4-8 main branches under it, each with 2-5 "
                  "sub-points, and at most 4 levels in total. Every bullet is a short phrase of at most 8 words, "
                  "not a sentence, and ends with its source marker. No text outside the list.", 1800),
+    "audio": ("A script for a short two-host audio overview, like a study podcast, that walks through the most "
+              "important ideas in a sensible order. Alex explains clearly; Sam is a curious student who asks short "
+              "questions, gives everyday examples from the sources and checks understanding. Write 14-24 turns that "
+              "alternate between them, starting with Alex introducing the topic and ending with Sam recapping the "
+              "three key takeaways. Every line starts with 'Alex:' or 'Sam:' followed by 1-3 short spoken sentences. "
+              "No headings, bullets, tables, code or other markdown. Put the source marker at the end of every "
+              "sentence that states something from the sources.", 2600),
 }
+TITLES = {"audio": "Audio overview"}
+SPEAKERS = ("Alex", "Sam")
+_TURN = re.compile(r"^[\W_]*(alex|sam)[\W_]*?:[*_\s]*(.*)$", re.IGNORECASE)
+MIN_TURNS = 4
 
 SYSTEM = """\
 You summarise a student's own study material, strictly from the numbered sources below.
@@ -83,6 +94,25 @@ ASCII square brackets like [4] or [4][9]. Use only numbers that appear in the no
 
 class SummaryFailed(Exception):
     """The model returned nothing usable (empty, or no valid citations)."""
+
+
+def dialogue(text: str) -> list[tuple[str, str]]:
+    """Split a two-host script into (speaker, words) turns. Lines without a speaker continue the previous turn;
+    headings and anything before the first speaker are dropped."""
+    turns: list[list[str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if m := _TURN.match(line):
+            turns.append([m.group(1).capitalize(), m.group(2)])
+        elif turns:
+            turns[-1][1] += " " + re.sub(r"^[-*+]\s+", "", line)
+    return [(who, words.strip(" *_")) for who, words in turns if words.strip(" *_")]
+
+
+def format_dialogue(turns: list[tuple[str, str]]) -> str:
+    return "\n\n".join(f"**{who}:** {words}" for who, words in turns)
 
 
 def fingerprint(kind: str, sha_list: list[str], level: str | None = None) -> str:
@@ -204,13 +234,21 @@ async def generate_summary(session: AsyncSession, user_id: str, router: LLMRoute
         raise AllProvidersUnavailable(str(e)) from e
     await record_usage(session, user_id, "summary", model, tokens_in, tokens_out)
     text, used = clean_answer(out, len(chunks))
+    if kind == "audio":
+        turns = dialogue(text)
+        if len(turns) < MIN_TURNS or {who for who, _ in turns} != set(SPEAKERS):
+            log.warning("summary: audio script unusable (%d turns)", len(turns))
+            await session.commit()  # keep the usage row: the tokens were spent
+            raise SummaryFailed()
+        text = format_dialogue(turns)
+        used = check_citations(text, len(chunks)).used
     if len(text) < 40 or not used:
         log.warning("summary: unusable output (len=%d, valid citations=%d)", len(text), len(used))
         await session.commit()  # keep the usage row: the tokens were spent
         raise SummaryFailed()
 
     names = list(dict.fromkeys(x.filename for x in chunks))
-    title = f"{kind.replace('_', ' ').capitalize()}: {names[0]}" + (f" and {len(names) - 1} more" if len(names) > 1 else "")
+    title = f"{TITLES.get(kind) or kind.replace('_', ' ').capitalize()}: {names[0]}" + (f" and {len(names) - 1} more" if len(names) > 1 else "")
     s = Summary(id=str(uuid.uuid4()), user_id=user_id, title=title[:200], kind=kind, fingerprint=fp, content=text,
                 document_ids=list(dict.fromkeys(x.document_id for x in chunks)), model=model,
                 sections_used=covered, sections_total=total,

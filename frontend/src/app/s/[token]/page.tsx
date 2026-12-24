@@ -4,6 +4,7 @@ import { BookmarkPlus, Layers, Loader2, NotebookPen, ScrollText } from "lucide-r
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AudioOverview } from "@/components/AudioOverview";
 import { Markdown } from "@/components/Markdown";
 import { btnPrimary, ErrorBox, errorMessage, Spinner, when } from "@/components/ui";
 import { rememberAfterLogin } from "@/lib/afterLogin";
@@ -92,6 +93,8 @@ export default function SharedPage() {
                 ))}
                 {item.cards.length === 0 && <p className="text-sm text-muted">This deck has no cards yet.</p>}
               </ol>
+            ) : item.kind === "summary" && item.summary_kind === "audio" ? (
+              <AudioOverview content={item.content} sources={sources} />
             ) : (
               <Markdown text={item.content} sources={sources} />
             )}
