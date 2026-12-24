@@ -6,10 +6,11 @@ import { useApp } from "@/components/AppContext";
 import { btnGhost, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
 import { api, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
 
+// `quiz` is what is being taken or shown; `full` is the whole quiz, which differs when retaking only missed questions.
 type Phase =
   | { kind: "setup" }
-  | { kind: "taking"; quiz: Quiz }
-  | { kind: "results"; quiz: Quiz; res: QuizSubmitResult };
+  | { kind: "taking"; quiz: Quiz; full: Quiz; subset: boolean }
+  | { kind: "results"; quiz: Quiz; full: Quiz; subset: boolean; res: QuizSubmitResult };
 
 const TYPES = [
   { value: "mcq", label: "Multiple choice" },
@@ -20,9 +21,20 @@ type QType = (typeof TYPES)[number]["value"];
 
 export default function QuizPage() {
   const [phase, setPhase] = useState<Phase>({ kind: "setup" });
-  if (phase.kind === "taking") return <Taking quiz={phase.quiz} onDone={(res) => setPhase({ kind: "results", quiz: phase.quiz, res })} onExit={() => setPhase({ kind: "setup" })} />;
-  if (phase.kind === "results") return <Results quiz={phase.quiz} res={phase.res} onRetake={() => setPhase({ kind: "taking", quiz: phase.quiz })} onNew={() => setPhase({ kind: "setup" })} />;
-  return <Setup onStart={(quiz) => setPhase({ kind: "taking", quiz })} />;
+  if (phase.kind === "taking") return <Taking quiz={phase.quiz} subset={phase.subset} onDone={(res) => setPhase({ ...phase, kind: "results", res })} onExit={() => setPhase({ kind: "setup" })} />;
+  if (phase.kind === "results") {
+    const { quiz, full, subset, res } = phase;
+    const missed = res.results.filter((r) => r.correct !== true).map((r) => r.question_id);
+    return (
+      <Results quiz={quiz} res={res}
+        onRegraded={(r) => setPhase({ ...phase, res: r })}
+        onRetake={() => setPhase({ kind: "taking", quiz, full, subset })}
+        onRetakeMissed={missed.length === 0 ? undefined : () =>
+          setPhase({ kind: "taking", quiz: { ...full, questions: full.questions.filter((q) => missed.includes(q.id)) }, full, subset: true })}
+        onNew={() => setPhase({ kind: "setup" })} />
+    );
+  }
+  return <Setup onStart={(quiz) => setPhase({ kind: "taking", quiz, full: quiz, subset: false })} />;
 }
 
 function Setup({ onStart }: { onStart: (q: Quiz) => void }) {
@@ -133,7 +145,7 @@ function Setup({ onStart }: { onStart: (q: Quiz) => void }) {
   );
 }
 
-function Taking({ quiz, onDone, onExit }: { quiz: Quiz; onDone: (r: QuizSubmitResult) => void; onExit: () => void }) {
+function Taking({ quiz, subset, onDone, onExit }: { quiz: Quiz; subset: boolean; onDone: (r: QuizSubmitResult) => void; onExit: () => void }) {
   const { refreshUsage } = useApp();
   const [i, setI] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -152,7 +164,10 @@ function Taking({ quiz, onDone, onExit }: { quiz: Quiz; onDone: (r: QuizSubmitRe
     try {
       const res = await api<QuizSubmitResult>(`/quizzes/${quiz.id}/submit`, {
         method: "POST",
-        body: JSON.stringify({ answers: quiz.questions.map((x) => ({ question_id: x.id, response: answers[x.id] ?? "" })) }),
+        body: JSON.stringify({
+          answers: quiz.questions.map((x) => ({ question_id: x.id, response: answers[x.id] ?? "" })),
+          ...(subset ? { only: quiz.questions.map((x) => x.id) } : {}),
+        }),
       });
       refreshUsage();
       onDone(res);
@@ -160,7 +175,7 @@ function Taking({ quiz, onDone, onExit }: { quiz: Quiz; onDone: (r: QuizSubmitRe
       setError(errorMessage(e));
       setBusy(false);
     }
-  }, [quiz, answers, answered, onDone, refreshUsage]);
+  }, [quiz, subset, answers, answered, onDone, refreshUsage]);
 
   if (!q) return <Page title={quiz.title}><p className="text-muted">This quiz has no questions.</p><button onClick={onExit} className={`${btnGhost} mt-4`}>Back</button></Page>;
 
@@ -215,14 +230,41 @@ function shown(r: QuizResultItem, v: string): string {
   return v;
 }
 
-function Results({ quiz, res, onRetake, onNew }: { quiz: Quiz; res: QuizSubmitResult; onRetake: () => void; onNew: () => void }) {
+function Results({ quiz, res, onRetake, onRetakeMissed, onRegraded, onNew }: {
+  quiz: Quiz; res: QuizSubmitResult; onRetake: () => void; onRetakeMissed?: () => void; onRegraded: (r: QuizSubmitResult) => void; onNew: () => void;
+}) {
+  const { refreshUsage } = useApp();
+  const [grading, setGrading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function regrade() {
+    setGrading(true);
+    setError(null);
+    try {
+      const r = await api<QuizSubmitResult>(`/quizzes/${quiz.id}/attempts/${res.attempt_id}/regrade`, { method: "POST" });
+      refreshUsage();
+      onRegraded(r);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setGrading(false);
+    }
+  }
+
   return (
     <Page title="Results" wide>
       <div className={`${card} mb-6 text-center`}>
         <p className="text-5xl font-semibold">{res.score}<span className="text-2xl text-muted"> / {res.graded}</span></p>
         {res.percentage !== null && <p className="mt-1 text-muted">{res.percentage}% correct · {quiz.title}</p>}
         {res.pending > 0 && <p className="mt-2 text-sm text-amber-300">{res.pending} short answer{res.pending > 1 ? "s were" : " was"} not graded because the grader was busy. They are not counted in your score.</p>}
-        <div className="mt-4 flex justify-center gap-2">
+        {error && <ErrorBox>{error}</ErrorBox>}
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {res.pending > 0 && (
+            <button onClick={regrade} disabled={grading} className={btnGhost}>
+              {grading && <Loader2 className="size-4 animate-spin" />}{grading ? "Grading…" : "Grade pending answers"}
+            </button>
+          )}
+          {onRetakeMissed && <button onClick={onRetakeMissed} className={btnGhost}>Retake missed questions</button>}
           <button onClick={onRetake} className={btnGhost}>Retake</button>
           <button onClick={onNew} className={btnPrimary}>New quiz</button>
         </div>
