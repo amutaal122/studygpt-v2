@@ -247,6 +247,7 @@ class Quiz(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(200))
     difficulty: Mapped[str] = mapped_column(String(16))  # easy | medium | hard
+    is_custom: Mapped[bool] = mapped_column(default=False)
     # The documents it was made from: a real table (see QuizDocument), so a deleted document drops out
     # of it and the database keeps it consistent. `document_ids` reads and assigns plain lists of ids.
     doc_links: Mapped[list["QuizDocument"]] = relationship(
@@ -274,6 +275,7 @@ class QuizQuestion(Base):
     key_points: Mapped[list] = mapped_column(JSON, default=list)  # short only
     explanation: Mapped[str] = mapped_column(Text, default="")
     topic: Mapped[str] = mapped_column(String(120), default="")
+    is_custom: Mapped[bool] = mapped_column(default=False)
     source: Mapped[dict] = mapped_column(JSON, default=dict)  # document_id, filename, page, heading, quote
 
 
@@ -301,6 +303,17 @@ class QuizAnswer(Base):
     graded_by: Mapped[str] = mapped_column(String(8), default="auto")  # auto | llm | pending
 
 
+class QuizBookmark(Base):
+    __tablename__ = "quiz_bookmarks"
+    __table_args__ = (UniqueConstraint("user_id", "question_id", name="uq_quiz_bookmark_user_question"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    question_id: Mapped[str] = mapped_column(ForeignKey("quiz_questions.id", ondelete="CASCADE"), index=True)
+    note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Deck(Base):
     __tablename__ = "decks"
 
@@ -314,6 +327,7 @@ class Deck(Base):
         collection_class=ordering_list("position"))
     document_ids = association_proxy("doc_links", "document_id", creator=lambda d: DeckDocument(document_id=d))
     model: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    share_token: Mapped[str | None] = mapped_column(String(36), nullable=True, unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
@@ -351,6 +365,22 @@ class Review(Base):
     prev_interval_days: Mapped[int] = mapped_column(Integer)
     new_interval_days: Mapped[int] = mapped_column(Integer)
     reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class StudySession(Base):
+    __tablename__ = "study_sessions"
+    __table_args__ = (
+        CheckConstraint("duration_seconds > 0", name="ck_study_sessions_duration"),
+        CheckConstraint("activity_type IN ('quiz','flashcards','notes','focus')", name="ck_study_sessions_activity"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    activity_type: Mapped[str] = mapped_column(String(16))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    duration_seconds: Mapped[int] = mapped_column(Integer)
+    metadata_: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
 class Chunk(Base):
@@ -402,3 +432,16 @@ class DeckDocument(Base):
     deck_id: Mapped[str] = mapped_column(ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True)
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True, index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Highlight(Base):
+    __tablename__ = "highlights"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    color: Mapped[str] = mapped_column(String(20), default="yellow")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_or_chunk: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

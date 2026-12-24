@@ -1,12 +1,12 @@
 "use client";
 
-import { Layers, Loader2, Upload } from "lucide-react";
+import { Check, Layers, Link2, Loader2, Share2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useBackgroundJob } from "@/components/AppContext";
 import { BackgroundHint, btnGhost, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner } from "@/components/ui";
-import { api, type DeckListItem, type FlashStats, type Level } from "@/lib/api";
+import { api, shareDeck, type DeckListItem, type FlashStats, type Level } from "@/lib/api";
 
 export default function FlashcardsPage() {
   const router = useRouter();
@@ -19,6 +19,7 @@ export default function FlashcardsPage() {
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -41,6 +42,21 @@ export default function FlashcardsPage() {
     } catch (e) {
       setError(errorMessage(e));
       setImporting(false);
+    }
+  }
+
+  async function handleShare(d: DeckListItem) {
+    try {
+      let token = d.share_token;
+      if (!token) {
+        token = (await shareDeck(d.id)).share_url.split("/").pop()!;
+        setDecks((prev) => prev?.map((x) => (x.id === d.id ? { ...x, share_token: token } : x)) ?? null);
+      }
+      await navigator.clipboard.writeText(`${window.location.origin}/shared/deck/${token}`);
+      setCopied(d.id);
+      setTimeout(() => setCopied(null), 2000);
+    } catch (e) {
+      setError(errorMessage(e));
     }
   }
 
@@ -101,7 +117,11 @@ export default function FlashcardsPage() {
           {decks.map((d) => (
             <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <Link href={`/flashcards/${d.id}`} className="min-w-0 flex-1 truncate hover:underline">{d.title}</Link>
+              {d.share_token && <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-400">Shared</span>}
               <span className="shrink-0 text-xs text-muted">{d.cards} cards{d.due > 0 && <span className="ml-2 text-white">{d.due} due</span>}</span>
+              <button onClick={() => handleShare(d)} className={btnGhost} title={d.share_token ? "Copy share link" : "Share deck"}>
+                {copied === d.id ? <Check className="size-4 text-emerald-400" /> : d.share_token ? <Link2 className="size-4" /> : <Share2 className="size-4" />}
+              </button>
               {d.due > 0 && <Link href={`/flashcards/${d.id}/study`} className={btnGhost}>Study</Link>}
             </li>
           ))}

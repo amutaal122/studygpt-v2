@@ -1,6 +1,7 @@
 import csv
 import io
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import PurePosixPath
@@ -179,7 +180,8 @@ async def list_decks(user: User = Depends(get_current_user), session: AsyncSessi
         select(Card.deck_id, func.count(Card.id), func.count(Card.id).filter(Card.due_at <= now))
         .where(Card.user_id == user.id).group_by(Card.deck_id))).all()}
     return [{"id": d.id, "title": d.title, "created_at": d.created_at,
-             "cards": counts.get(d.id, (0, 0))[0], "due": counts.get(d.id, (0, 0))[1]} for d in decks]
+             "cards": counts.get(d.id, (0, 0))[0], "due": counts.get(d.id, (0, 0))[1],
+             "share_token": d.share_token} for d in decks]
 
 
 @router.get("/decks/{deck_id}")
@@ -291,3 +293,50 @@ async def export_deck(deck_id: str, user: User = Depends(get_current_user), sess
     lines = [f"{_tsv(c.front)}\t{_tsv(c.back)}\t{_tsv(c.topic).replace(' ', '_')}" for c in cards]
     return PlainTextResponse("\n".join(lines) + "\n", media_type="text/tab-separated-values; charset=utf-8",
                              headers={"Content-Disposition": 'attachment; filename="deck.tsv"'})
+
+
+# ── Deck sharing ────────────────────────────────────────────────────
+
+
+@router.post("/decks/{deck_id}/share")
+async def share_deck(deck_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    deck = await _deck(session, user, deck_id)
+    if not deck.share_token:
+        deck.share_token = str(uuid.uuid4())
+        await session.commit()
+    return {"share_url": f"/shared/deck/{deck.share_token}"}
+
+
+@router.delete("/decks/{deck_id}/share", status_code=status.HTTP_204_NO_CONTENT)
+async def unshare_deck(deck_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    deck = await _deck(session, user, deck_id)
+    deck.share_token = None
+    await session.commit()
+
+
+@router.get("/shared/{token}")
+async def get_shared_deck(token: str, session: AsyncSession = Depends(get_session)):
+    deck = (await session.execute(select(Deck).where(Deck.share_token == token))).scalar_one_or_none()
+    if deck is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Shared deck not found")
+    cards = (await session.execute(select(Card).where(Card.deck_id == deck.id).order_by(Card.ordinal))).scalars().all()
+    return {"title": deck.title, "card_count": len(cards), "cards": [{"front": c.front, "back": c.back} for c in cards]}
+
+
+@router.post("/shared/{token}/clone", status_code=status.HTTP_201_CREATED)
+async def clone_shared_deck(token: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    deck = (await session.execute(select(Deck).where(Deck.share_token == token))).scalar_one_or_none()
+    if deck is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Shared deck not found")
+    if deck.user_id == user.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cannot clone your own deck")
+    cards = (await session.execute(select(Card).where(Card.deck_id == deck.id).order_by(Card.ordinal))).scalars().all()
+    await _check_card_cap(session, user, len(cards))
+    new_deck = Deck(user_id=user.id, title=deck.title)
+    session.add(new_deck)
+    await session.flush()
+    for i, c in enumerate(cards):
+        session.add(Card(deck_id=new_deck.id, user_id=user.id, ordinal=i + 1,
+                         front=c.front, back=c.back, topic=c.topic, source={}))
+    await session.commit()
+    return {"id": new_deck.id, "title": new_deck.title, "cards": len(cards)}

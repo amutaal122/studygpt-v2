@@ -106,11 +106,34 @@ export type PlanItem = {
 };
 export type Plan = PlanItem & { topics: { name: string; weight: number }[]; document_ids: string[]; days: PlanDay[]; today: string };
 export type FocusSession = { id: string; minutes: number; label: string; plan_id: string | null; task_id: string | null; started_at: string };
+export type Highlight = {
+  id: string; document_id: string; text: string; color: string;
+  note: string | null; page_or_chunk: number | null; created_at: string;
+};
+export type HighlightCreate = { document_id: string; text: string; color?: string; note?: string | null; page_or_chunk?: number | null };
+export type HighlightPatch = { note?: string | null; color?: string };
+
+export async function createHighlight(body: HighlightCreate): Promise<Highlight> {
+  return api<Highlight>("/highlights", { method: "POST", body: JSON.stringify(body) });
+}
+export async function listHighlights(documentId?: string): Promise<Highlight[]> {
+  const q = documentId ? `?document_id=${documentId}` : "";
+  return api<Highlight[]>(`/highlights${q}`);
+}
+export async function updateHighlight(id: string, body: HighlightPatch): Promise<Highlight> {
+  return api<Highlight>(`/highlights/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+export async function deleteHighlight(id: string): Promise<void> {
+  return api<void>(`/highlights/${id}`, { method: "DELETE" });
+}
+export async function exportHighlights(): Promise<{ markdown: string }> {
+  return api<{ markdown: string }>("/highlights/export");
+}
 export type FocusStats = { today_minutes: number; week: { sessions: number; minutes: number }; month: { sessions: number; minutes: number }; per_day: Record<string, number> };
 export type NoteAction = "rewrite" | "expand" | "explain" | "simplify" | "fix";
 export type WeakTopic = { topic: string; correct: number; total: number; accuracy: number; weak: boolean };
 
-export type DeckListItem = { id: string; title: string; created_at: string; cards: number; due: number };
+export type DeckListItem = { id: string; title: string; created_at: string; cards: number; due: number; share_token?: string | null };
 export type Card = {
   id: string;
   deck_id: string;
@@ -127,6 +150,69 @@ export type Card = {
 };
 export type DeckDetail = { id: string; title: string; cards: Card[] };
 export type FlashStats = { cards: number; due: number; new: number; reviewed_today: number; reviews_30d: number; retention_30d: number | null };
+
+export type StudySessionItem = {
+  id: string; activity_type: "quiz" | "flashcards" | "notes" | "focus";
+  started_at: string; duration_seconds: number;
+  metadata: Record<string, unknown> | null; created_at: string;
+};
+export type StudyStats = {
+  today_minutes: number; week_minutes: number; streak_days: number;
+  by_activity: Record<string, number>;
+  daily_breakdown: { date: string; minutes: number }[];
+};
+
+export type CustomQuestionIn = {
+  text: string; type: "mcq" | "true_false" | "short_answer";
+  choices: string[] | null; correct_answer: string; topic: string | null;
+};
+export type CustomQuizBody = { title: string; questions: CustomQuestionIn[] };
+export type CustomQuizOut = { id: string; title: string; is_custom: boolean; count: number; created_at: string; questions: (QuizQuestion & { answer?: string })[] };
+
+export async function createCustomQuiz(body: CustomQuizBody) {
+  return api<CustomQuizOut>("/quizzes/custom", { method: "POST", body: JSON.stringify(body) });
+}
+export async function listCustomQuizzes() {
+  return api<{ id: string; title: string; is_custom: boolean; created_at: string }[]>("/quizzes/custom");
+}
+export async function updateCustomQuiz(id: string, body: CustomQuizBody) {
+  return api<CustomQuizOut>(`/quizzes/custom/${id}`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+export type QuizBookmark = {
+  id: string; note: string | null; created_at: string;
+  question: { id: string; type: string; question: string; options: string[]; answer: string; topic: string; explanation: string };
+  quiz_title: string;
+};
+export async function bookmarkQuestion(questionId: string, note?: string) {
+  return api<{ id: string; question_id: string; note: string | null; created_at: string }>(
+    `/quizzes/bookmarks/${questionId}`, { method: "POST", body: JSON.stringify({ note: note ?? null }) });
+}
+export async function unbookmarkQuestion(questionId: string) {
+  return api<void>(`/quizzes/bookmarks/${questionId}`, { method: "DELETE" });
+}
+export async function listBookmarks(limit = 50, offset = 0) {
+  return api<QuizBookmark[]>(`/quizzes/bookmarks?limit=${limit}&offset=${offset}`);
+}
+
+export type DifficultyStats = { attempts: number; avg_score: number; trend: "up" | "down" | "stable" | null };
+export type DifficultyRecommendation = { recommended: "easy" | "medium" | "hard"; reason: string; by_difficulty: Record<string, DifficultyStats> };
+
+export type SharedDeck = { title: string; card_count: number; cards: { front: string; back: string }[] };
+export async function shareDeck(deckId: string) {
+  return api<{ share_url: string }>(`/flashcards/decks/${deckId}/share`, { method: "POST" });
+}
+export async function unshareDeck(deckId: string) {
+  return api<void>(`/flashcards/decks/${deckId}/share`, { method: "DELETE" });
+}
+export async function getSharedDeck(token: string) {
+  return api<SharedDeck>(`/flashcards/shared/${token}`);
+}
+export async function cloneSharedDeck(token: string) {
+  return api<{ id: string; title: string }>(`/flashcards/shared/${token}/clone`, { method: "POST" });
+}
+
+export type NoteTemplate = { id: string; name: string; description: string; content: string };
 
 export type SummaryKind = "brief" | "detailed" | "study_guide" | "guide" | "past_paper" | "mind_map" | "audio";
 export type SummaryItem = { id: string; title: string; kind: SummaryKind; created_at: string };

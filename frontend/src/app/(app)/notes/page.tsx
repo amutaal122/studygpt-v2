@@ -1,6 +1,6 @@
 "use client";
 
-import { NotebookPen, Pin, PinOff, Plus } from "lucide-react";
+import { LayoutTemplate, NotebookPen, Pin, PinOff, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -45,7 +45,7 @@ export default function NotesPage() {
   }
 
   return (
-    <Page title="Notes" action={<button onClick={create} disabled={busy} className={btnPrimary}><Plus className="size-4" /> New note</button>}>
+    <Page title="Notes" action={<div className="flex gap-2"><Link href="/notes/templates" className={btnPrimary + " no-underline"}><LayoutTemplate className="size-4" /> From Template</Link><button onClick={create} disabled={busy} className={btnPrimary}><Plus className="size-4" /> New note</button></div>}>
       {error && <ErrorBox>{error}</ErrorBox>}
       {notes === null ? <Spinner /> : notes.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-line p-10 text-center text-muted">
