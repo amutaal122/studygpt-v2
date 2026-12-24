@@ -9,7 +9,10 @@ def build_router(s: Settings) -> LLMRouter:
     """Free providers in priority order; only those with a key configured."""
     providers = []
     if s.groq_api_key:
-        providers.append(OpenAICompatProvider("groq", "https://api.groq.com/openai/v1", s.groq_api_key, s.groq_model))
+        providers.append(OpenAICompatProvider(
+            "groq", "https://api.groq.com/openai/v1", s.groq_api_key, s.groq_model,
+            # gpt-oss is a reasoning model: reasoning tokens count against max_tokens, so keep them small.
+            extra_body={"reasoning_effort": s.groq_reasoning_effort} if s.groq_model.startswith("openai/gpt-oss") else None))
     if s.gemini_api_key:
         # Gemini's OpenAI-compatible endpoint: usage reporting in streams is not assumed, so it is estimated.
         providers.append(OpenAICompatProvider(

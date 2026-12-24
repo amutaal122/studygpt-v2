@@ -92,3 +92,15 @@ async def test_document_selection_is_owner_scoped_and_list_delete(pg_sessionmake
     finally:
         app.dependency_overrides.clear()
     assert foreign.status_code == 422 and ok.status_code == 200 and len(lst) == 1 and d.status_code == 204 and lst2 == []
+
+
+async def test_gpt_oss_style_citations_are_accepted(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [ScriptedProvider(
+                ["- Mitochondria produce most of the cell's ATP【1†L1-L3】.\n- Ribosomes build proteins【2】【9】."])]) as c:
+            r = await post(c)
+    finally:
+        app.dependency_overrides.clear()
+    b = r.json()
+    assert r.status_code == 200 and "[1]" in b["content"] and "[2]" in b["content"] and "【" not in b["content"] and "9" not in b["content"]
