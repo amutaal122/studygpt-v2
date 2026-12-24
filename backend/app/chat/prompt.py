@@ -40,9 +40,9 @@ def _clean(text: str) -> str:
     return re.sub(r"</?\s*source", "<\\\\source", text, flags=re.IGNORECASE)
 
 
-def format_sources(hits: list[Hit]) -> str:
+def format_sources(hits: list[Hit], start: int = 1) -> str:
     parts = []
-    for n, h in enumerate(hits, start=1):
+    for n, h in enumerate(hits, start=start):
         attrs = f'id="{n}" file="{_clean(h.filename)}"'
         if h.page is not None:
             attrs += f' page="{h.page}"'
