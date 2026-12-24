@@ -40,7 +40,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <main className="relative flex min-w-0 flex-1 flex-col">
           {open !== true && (
             <button onClick={() => setOpen(true)} aria-label="Open sidebar"
-              className={`absolute left-3 top-3 z-10 rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white ${open === null ? "md:hidden" : ""}`}>
+              className={`absolute left-3 top-3 z-10 rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white pointer-coarse:left-2 pointer-coarse:top-2 pointer-coarse:p-3 ${open === null ? "md:hidden" : ""}`}>
               <PanelLeft className="size-5" />
             </button>
           )}

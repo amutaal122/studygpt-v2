@@ -82,7 +82,7 @@ export function ShareButton({ kind, itemId }: { kind: ShareKind; itemId: string 
                   className="min-w-0 flex-1 rounded-xl border border-line bg-transparent px-3 py-2 text-xs outline-none" />
                 <button onClick={copy} aria-label="Copy link" className={btnGhost}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}</button>
               </div>
-              <button onClick={stop} disabled={busy} className="mt-3 text-xs text-red-300 hover:underline disabled:opacity-50">Stop sharing</button>
+              <button onClick={stop} disabled={busy} className="mt-3 text-xs text-red-300 hover:underline disabled:opacity-50 pointer-coarse:min-h-11">Stop sharing</button>
             </>
           ) : (
             <>

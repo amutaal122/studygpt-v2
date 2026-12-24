@@ -54,7 +54,7 @@ function ChatRow({ c, active, onNavigate }: { c: Conversation; active: boolean; 
     if (active) router.push("/");
   };
 
-  const btn = "inline-flex items-center justify-center rounded p-1 text-muted hover:bg-white/10 hover:text-white pointer-coarse:min-h-9 pointer-coarse:min-w-9";
+  const btn = "inline-flex items-center justify-center rounded p-1 text-muted hover:bg-white/10 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11";
   return (
     <li className="group relative">
       {editing ? (
@@ -65,7 +65,7 @@ function ChatRow({ c, active, onNavigate }: { c: Conversation; active: boolean; 
       ) : (
         <>
           <Link href={`/c/${c.id}`} onClick={onNavigate} title={c.title}
-            className={`flex items-center gap-2 rounded-lg px-3 py-2 pr-16 text-sm hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:pr-20 ${active ? "bg-white/10" : ""}`}>
+            className={`flex items-center gap-2 rounded-lg px-3 py-2 pr-16 text-sm hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:pr-24 ${active ? "bg-white/10" : ""}`}>
             <MessageSquare className="size-4 shrink-0 text-muted" />
             <span className="truncate">{c.title}</span>
           </Link>
@@ -92,8 +92,8 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
   return (
     <div className="flex h-full w-72 flex-col border-r border-line bg-black">
       <div className="flex items-center justify-between px-5 py-4">
-        <Link href="/" onClick={onNavigate} className="text-2xl font-semibold tracking-tight">StudyGPT</Link>
-        <button onClick={onToggle} aria-label="Close sidebar" className="rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white">
+        <Link href="/" onClick={onNavigate} className="text-2xl font-semibold tracking-tight pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">StudyGPT</Link>
+        <button onClick={onToggle} aria-label="Close sidebar" className="rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white pointer-coarse:p-3">
           <PanelLeft className="size-5" />
         </button>
       </div>
@@ -136,10 +136,10 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
         )}
         <div className="flex items-center justify-between gap-2">
           <span className="truncate text-sm text-muted" title={session?.user.email ?? ""}>{session?.user.email}</span>
-          <Link href="/settings" aria-label="Settings" title="Settings: your own API keys" className="ml-auto rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white">
+          <Link href="/settings" aria-label="Settings" title="Settings: your own API keys" className="ml-auto rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white pointer-coarse:p-3.5">
             <KeyRound className="size-4" />
           </Link>
-          <button onClick={signOut} aria-label="Sign out" title="Sign out" className="rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white">
+          <button onClick={signOut} aria-label="Sign out" title="Sign out" className="rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white pointer-coarse:p-3.5">
             <LogOut className="size-4" />
           </button>
         </div>

@@ -248,7 +248,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
           <div className="mb-2 flex">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs">
               Mode: {MODE_LABEL[mode]}
-              <button onClick={() => setMode("tutor")} aria-label="Clear answer mode" className="rounded-full p-0.5 hover:bg-white/10"><X className="size-3" /></button>
+              <button onClick={() => setMode("tutor")} aria-label="Clear answer mode" className="rounded-full p-0.5 hover:bg-white/10 pointer-coarse:-m-3.5 pointer-coarse:p-4"><X className="size-3" /></button>
             </span>
           </div>
         )}
@@ -277,7 +277,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
         )}
         <div className="flex items-end gap-2 rounded-3xl bg-surface px-3 py-2.5">
           <button onClick={() => setMenu((v) => !v)} aria-label="Attach or choose documents" aria-expanded={menu}
-            className="mb-0.5 rounded-full p-2 text-white hover:bg-white/10 pointer-coarse:p-2.5">
+            className="mb-0.5 rounded-full p-2 text-white hover:bg-white/10 pointer-coarse:p-3">
             {uploading ? <Loader2 className="size-5 animate-spin" /> : <Plus className="size-5" />}
           </button>
           <textarea
@@ -312,16 +312,16 @@ export function Chat({ conversationId }: { conversationId?: string }) {
           />
           {typeof window !== "undefined" && (window.SpeechRecognition ?? window.webkitSpeechRecognition) && (
             <button onClick={toggleMic} aria-label={listening ? "Stop listening" : "Voice input"}
-              className={`mb-0.5 rounded-full p-2 transition pointer-coarse:p-3 ${listening ? "bg-red-500 text-white animate-pulse" : "text-white hover:bg-white/10"}`}>
+              className={`mb-0.5 rounded-full p-2 transition pointer-coarse:p-3.5 ${listening ? "bg-red-500 text-white animate-pulse" : "text-white hover:bg-white/10"}`}>
               {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
             </button>
           )}
           {busy ? (
             <button onClick={() => abortRef.current?.abort()} aria-label="Stop generating"
-              className="mb-0.5 rounded-full bg-white p-2.5 text-black pointer-coarse:p-3"><Square className="size-4 fill-current" /></button>
+              className="mb-0.5 rounded-full bg-white p-2.5 text-black pointer-coarse:p-3.5"><Square className="size-4 fill-current" /></button>
           ) : (
             <button onClick={() => send(input)} disabled={!input.trim()} aria-label="Send message"
-              className="mb-0.5 rounded-full bg-white p-2.5 text-black transition disabled:bg-white/20 disabled:text-white/40 pointer-coarse:p-3">
+              className="mb-0.5 rounded-full bg-white p-2.5 text-black transition disabled:bg-white/20 disabled:text-white/40 pointer-coarse:p-3.5">
               <ArrowUp className="size-4" />
             </button>
           )}
@@ -354,7 +354,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
           <div className="w-full">{composer}</div>
           <div className="mt-2 flex flex-wrap justify-center gap-2 px-4">
             {["What can you do?", "Summarize my notes", "Quiz me on my notes"].map((q) => (
-              <button key={q} onClick={() => send(q)} className="rounded-full border border-line px-4 py-2 text-sm hover:bg-white/10">{q}</button>
+              <button key={q} onClick={() => send(q)} className="rounded-full border border-line px-4 py-2 text-sm hover:bg-white/10 pointer-coarse:min-h-11">{q}</button>
             ))}
           </div>
           <TodayPanel />
@@ -412,7 +412,7 @@ function Bubble({ m, onPick }: { m: Msg; onPick?: (q: string) => void }) {
           {m.suggestions.map((q) => (
             <li key={q}>
               <button onClick={() => onPick(q)} dir="auto"
-                className="rounded-2xl border border-line px-4 py-2 text-left text-sm hover:bg-white/10">{q}</button>
+                className="rounded-2xl border border-line px-4 py-2 text-left text-sm hover:bg-white/10 pointer-coarse:min-h-11">{q}</button>
             </li>
           ))}
         </ul>

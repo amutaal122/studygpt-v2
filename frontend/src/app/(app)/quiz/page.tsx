@@ -23,7 +23,7 @@ type QType = (typeof TYPES)[number]["value"];
 export default function QuizPage() {
   const [phase, setPhase] = useState<Phase>({ kind: "setup" });
   const [notice, setNotice] = useState<string | null>(null);
-  const start = useCallback((quiz: Quiz) => setPhase({ kind: "taking", quiz, full: quiz, subset: false }), []);
+  const start = useCallback((quiz: Quiz) => { setNotice(null); setPhase({ kind: "taking", quiz, full: quiz, subset: false }); }, []);
   const openId = useSearchParams().get("id");
 
   // /quiz?id=… opens a saved quiz straight away (the background-task tray links here).
@@ -37,7 +37,8 @@ export default function QuizPage() {
     return () => { alive = false; };
   }, [openId, start]);
 
-  if (phase.kind === "taking") return <Taking quiz={phase.quiz} subset={phase.subset} onDone={(res) => setPhase({ ...phase, kind: "results", res })} onExit={() => setPhase({ kind: "setup" })} />;
+  // key: opening another quiz from the tray while taking one starts it fresh, not at the old question.
+  if (phase.kind === "taking") return <Taking key={`${phase.quiz.id}:${phase.subset}`} quiz={phase.quiz} subset={phase.subset} onDone={(res) => setPhase({ ...phase, kind: "results", res })} onExit={() => setPhase({ kind: "setup" })} />;
   if (phase.kind === "results") {
     const { quiz, full, subset, res } = phase;
     const missed = res.results.filter((r) => r.correct !== true).map((r) => r.question_id);
@@ -50,10 +51,10 @@ export default function QuizPage() {
         onNew={() => setPhase({ kind: "setup" })} />
     );
   }
-  return <Setup onStart={start} notice={notice} />;
+  return <Setup onStart={start} notice={notice} clearNotice={() => setNotice(null)} />;
 }
 
-function Setup({ onStart, notice }: { onStart: (q: Quiz) => void; notice: string | null }) {
+function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz) => void; notice: string | null; clearNotice: () => void }) {
   const { busy, run } = useBackgroundJob();
   const [docs, setDocs] = useState<string[]>([]);
   const [n, setN] = useState(5);
@@ -74,6 +75,7 @@ function Setup({ onStart, notice }: { onStart: (q: Quiz) => void; notice: string
   function create(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    clearNotice();
     run({
       label: `Quiz: ${n} question${n === 1 ? "" : "s"}`,
       work: () => api<Quiz>("/quizzes", {

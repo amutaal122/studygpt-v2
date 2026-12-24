@@ -3,10 +3,10 @@
 import { Bell, CheckCircle2, ChevronDown, Loader2, X, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useApp } from "./AppContext";
+import { canNotify, useApp } from "./AppContext";
 
 const subscribe = () => () => {};
-const canAsk = () => typeof window !== "undefined" && "Notification" in window && Notification.permission === "default";
+const canAsk = () => canNotify() && Notification.permission === "default";
 
 /** Background AI jobs: what is still working and what is ready to open. Hidden when there is nothing to show. */
 export function TaskTray() {
@@ -17,7 +17,9 @@ export function TaskTray() {
   const ask = useSyncExternalStore(subscribe, canAsk, () => false) && !asked;
   const ref = useRef<HTMLDivElement>(null);
   const running = tasks.filter((t) => t.status === "running").length;
-  const finished = tasks.length - running;
+  const ready = tasks.filter((t) => t.status === "done").length;
+  const failed = tasks.filter((t) => t.status === "error").length;
+  const summary = [running && `${running} working`, ready && `${ready} ready`, failed && `${failed} failed`].filter(Boolean).join(" · ");
   // The list opens by itself when a job finishes, so the student sees it is ready.
   const open = manual || tasks.some((t) => t.status !== "running" && !seen.has(t.id));
 
@@ -39,11 +41,11 @@ export function TaskTray() {
   };
 
   return (
-    <div ref={ref} className="absolute left-14 top-3 z-20 print:hidden">
+    <div ref={ref} className="absolute left-14 top-3 z-20 print:hidden pointer-coarse:top-2">
       <button onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="task-tray"
         className="inline-flex min-h-9 items-center gap-2 rounded-full border border-line bg-surface px-3 text-sm shadow-lg hover:bg-surface-2 pointer-coarse:min-h-11">
-        {running > 0 ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4 text-emerald-400" />}
-        <span role="status">{running > 0 ? `${running} working` : `${finished} ready`}{running > 0 && finished > 0 ? ` · ${finished} ready` : ""}</span>
+        {running > 0 ? <Loader2 className="size-4 animate-spin" /> : ready > 0 ? <CheckCircle2 className="size-4 text-emerald-400" /> : <XCircle className="size-4 text-red-400" />}
+        <span role="status">{summary}</span>
         <ChevronDown className={`size-4 text-muted transition ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
@@ -61,18 +63,18 @@ export function TaskTray() {
                 </div>
                 {t.status === "done" && t.href && (
                   <Link href={t.href} onClick={() => { dismissTask(t.id); setOpen(false); }}
-                    className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-medium text-black hover:bg-white/90 pointer-coarse:py-2">Open</Link>
+                    className="inline-flex shrink-0 items-center rounded-full bg-white px-3 py-1 text-xs font-medium text-black hover:bg-white/90 pointer-coarse:min-h-11 pointer-coarse:px-4">Open</Link>
                 )}
                 {t.status !== "running" && (
                   <button onClick={() => dismissTask(t.id)} aria-label={`Dismiss ${t.label}`}
-                    className="shrink-0 rounded-full p-1 text-muted hover:bg-white/10 hover:text-white pointer-coarse:p-2.5"><X className="size-4" /></button>
+                    className="shrink-0 rounded-full p-1 text-muted hover:bg-white/10 hover:text-white pointer-coarse:p-3.5"><X className="size-4" /></button>
                 )}
               </li>
             ))}
           </ul>
           {running > 0 && ask && (
             <button onClick={() => { setAsked(true); void Notification.requestPermission(); }}
-              className="mt-1 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-xs text-muted hover:bg-white/5 hover:text-white">
+              className="mt-1 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-xs text-muted hover:bg-white/5 hover:text-white pointer-coarse:min-h-11">
               <Bell className="size-3.5" /> Notify me when it is ready, even in another tab
             </button>
           )}

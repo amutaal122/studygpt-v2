@@ -105,7 +105,7 @@ export default function FocusPage() {
           <div className="flex gap-2">
             {PRESETS.map((p, i) => (
               <button key={p.minutes} onClick={() => { setPreset(i); setSecondsLeft(p.minutes * 60); }}
-                className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${i === preset ? "bg-white text-black" : "bg-white/10 hover:bg-white/20"}`}>{p.label}</button>
+                className={`rounded-full px-4 py-1.5 text-sm font-medium transition pointer-coarse:min-h-11 ${i === preset ? "bg-white text-black" : "bg-white/10 hover:bg-white/20"}`}>{p.label}</button>
             ))}
           </div>
         )}

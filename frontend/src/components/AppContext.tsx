@@ -28,11 +28,16 @@ type Ctx = {
 };
 
 const AppCtx = createContext<Ctx | null>(null);
+const MAX_TASKS = 10;
+
+/** Desktop browsers only: phone browsers need a service worker for notifications, and this app has none. */
+export const canNotify = () =>
+  typeof window !== "undefined" && "Notification" in window && window.matchMedia?.("(pointer: fine)").matches === true;
 
 function notify(title: string, body: string) {
   if (typeof document === "undefined" || !document.hidden) return;
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  try { new Notification(title, { body, tag: "studygpt-task" }); } catch { /* some browsers only allow it from a service worker */ }
+  if (!canNotify() || Notification.permission !== "granted") return;
+  try { new Notification(title, { body, tag: "studygpt-task" }); } catch { /* the tray still shows it */ }
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -69,7 +74,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const startTask = useCallback<StartTask>(({ label, run, href }) => {
     const id = `t${++seq.current}`;
-    setTasks((ts) => [...ts.slice(-9), { id, label, status: "running" }]); // keep the tray short
+    // Keep the tray short: past 10 entries drop the oldest finished ones, never a job that is still running.
+    setTasks((ts) => {
+      const next: BgTask[] = [...ts, { id, label, status: "running" }];
+      let extra = next.length - MAX_TASKS;
+      return extra <= 0 ? next : next.filter((t) => !(extra > 0 && t.status !== "running" && extra-- > 0));
+    });
     const done = run().then(
       (r) => {
         patch(id, { status: "done", href: href(r) });
@@ -93,7 +103,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const running = tasks.some((t) => t.status === "running");
   useEffect(() => {
     if (!running) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; }; // returnValue: older Safari and Chrome
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [running]);
@@ -116,10 +126,13 @@ export function useApp(): Ctx {
  * (and the tray entry is cleared); if the student moves on, the tray keeps it with an Open link.
  */
 export function useBackgroundJob() {
-  const { startTask, dismissTask } = useApp();
+  const { tasks, startTask, dismissTask } = useApp();
   const mounted = useRef(true);
   const latest = useRef<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [latestId, setLatestId] = useState<string | null>(null);
+  // Worked out from the shared task list, not kept here: Next keeps recent pages alive but hidden
+  // (cacheComponents), so a page can miss the moment its job ends and must not stay stuck on "busy".
+  const busy = latestId !== null && tasks.some((t) => t.id === latestId && t.status === "running");
 
   useEffect(() => {
     mounted.current = true;
@@ -132,18 +145,16 @@ export function useBackgroundJob() {
   }) => {
     const { id, done } = startTask({ label: opts.label, run: opts.work, href: opts.href });
     latest.current = id;
-    setBusy(true);
+    setLatestId(id);
     done.then(
       (r) => {
         if (!mounted.current || latest.current !== id) return;
         dismissTask(id);
-        setBusy(false);
         opts.onDone(r);
       },
       (e: unknown) => {
         if (!mounted.current || latest.current !== id) return;
         dismissTask(id);
-        setBusy(false);
         opts.onError(errorMessage(e));
       },
     );

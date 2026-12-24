@@ -76,7 +76,7 @@ export default function PlanPage() {
                 {d.tasks.map((t) => (
                   <li key={t.id} className="flex items-center gap-2 text-sm">
                     {/* The whole row is the tap target, so ticking a task is easy on a phone. */}
-                    <label htmlFor={`t-${t.id}`} className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-lg py-1.5 pointer-coarse:py-2.5">
+                    <label htmlFor={`t-${t.id}`} className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-lg py-1.5 pointer-coarse:py-3">
                       <input id={`t-${t.id}`} type="checkbox" className="mt-0.5 size-4 shrink-0 pointer-coarse:size-5" checked={t.done} onChange={(e) => toggle(t.id, e.target.checked)} />
                       <span dir="auto" className={t.done ? "text-muted line-through" : ""}>{t.text}</span>
                     </label>
