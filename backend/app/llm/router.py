@@ -1,0 +1,73 @@
+"""Provider router: ordered fallback with a per-provider cooldown (simple circuit breaker).
+
+Fallback happens only BEFORE the first token reaches the caller. After that, the answer is committed to
+one provider; a mid-stream failure is raised to the caller instead of silently restarting.
+"""
+
+import asyncio
+import logging
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+
+from app.llm.base import AllProvidersUnavailable, LLMProvider, ProviderError, Usage
+
+log = logging.getLogger("studygpt.llm")
+
+
+@dataclass
+class Started:
+    """First item of every stream: which provider/model is answering."""
+
+    provider: str
+    model: str
+
+
+class LLMRouter:
+    def __init__(self, providers: list[LLMProvider], cooldown_s: float = 60.0,
+                 first_token_timeout_s: float = 25.0, clock: Callable[[], float] = time.monotonic):
+        self.providers = providers
+        self._cooldown_s = cooldown_s
+        self._first_token_timeout = first_token_timeout_s
+        self._clock = clock
+        self._blocked_until: dict[str, float] = {}
+
+    def _available(self) -> list[LLMProvider]:
+        now = self._clock()
+        return [p for p in self.providers if self._blocked_until.get(p.name, 0.0) <= now]
+
+    def _trip(self, provider: LLMProvider, reason: str) -> None:
+        self._blocked_until[provider.name] = self._clock() + self._cooldown_s
+        log.warning("llm provider %s cooling down for %.0fs: %s", provider.name, self._cooldown_s, reason)
+
+    async def stream(self, messages: list[dict], *, max_tokens: int = 1024,
+                     temperature: float = 0.2) -> AsyncIterator[Started | str | Usage]:
+        candidates = self._available()
+        if not candidates:
+            raise AllProvidersUnavailable("all providers are cooling down")
+        for provider in candidates:
+            agen = provider.stream(messages, max_tokens=max_tokens, temperature=temperature)
+            try:
+                first = await asyncio.wait_for(agen.__anext__(), self._first_token_timeout)
+            except StopAsyncIteration:
+                first = None
+            except asyncio.TimeoutError:
+                self._trip(provider, "no first token in time")
+                await agen.aclose()
+                continue
+            except ProviderError as e:
+                if not e.retryable:
+                    raise
+                self._trip(provider, str(e))
+                continue
+            yield Started(provider.name, provider.model)
+            if first is not None:
+                yield first
+            try:
+                async for item in agen:
+                    yield item
+            except ProviderError as e:
+                self._trip(provider, f"mid-stream: {e}")
+                raise
+            return
+        raise AllProvidersUnavailable("every provider failed")
