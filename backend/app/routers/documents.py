@@ -100,3 +100,21 @@ async def list_documents(user: User = Depends(get_current_user), session: AsyncS
         select(Document).where(Document.user_id == user.id).order_by(Document.created_at.desc())
     )
     return rows.scalars().all()
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document(document_id: str, user: User = Depends(get_current_user),
+                          session: AsyncSession = Depends(get_session)):
+    """Delete a document, its chunks (FK cascade) and the stored file.
+
+    Saved summaries, quizzes and decks made from it are kept: they are the student's own study
+    material. Their source links simply stop resolving.
+    """
+    doc = await session.get(Document, document_id)
+    if doc is None or doc.user_id != user.id:  # same 404 for missing and foreign docs
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    path = Path(doc.storage_path) if doc.storage_path else None
+    await session.delete(doc)
+    await session.commit()
+    if path is not None:  # after commit: a failed file removal must not resurrect the row
+        await anyio.to_thread.run_sync(lambda: path.unlink(missing_ok=True))
