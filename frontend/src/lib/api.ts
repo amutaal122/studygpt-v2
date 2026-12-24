@@ -76,6 +76,13 @@ export type Progress = {
 };
 export type NoteItem = { id: string; title: string; preview: string; updated_at: string };
 export type Note = { id: string; title: string; content: string; updated_at: string; created_at: string };
+export type PlanTask = { id: string; kind: "study" | "flashcards" | "revise" | "quiz"; text: string; done: boolean };
+export type PlanDay = { date: string; minutes: number; tasks: PlanTask[] };
+export type PlanItem = {
+  id: string; title: string; exam_date: string; days_left: number; minutes_per_day: number;
+  progress: { done: number; total: number }; created_at: string;
+};
+export type Plan = PlanItem & { topics: { name: string; weight: number }[]; document_ids: string[]; days: PlanDay[]; today: string };
 export type NoteAction = "rewrite" | "expand" | "explain" | "simplify" | "fix";
 export type WeakTopic = { topic: string; correct: number; total: number; accuracy: number; weak: boolean };
 

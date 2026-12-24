@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardCheck, FileText, Layers, LogOut, MessageSquare, NotebookPen, PanelLeft, TrendingUp, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
+import { CalendarCheck, ClipboardCheck, FileText, Layers, LogOut, MessageSquare, NotebookPen, PanelLeft, TrendingUp, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { api, ApiError, type Conversation } from "@/lib/api";
 const NAV = [
   { href: "/progress", label: "Progress", icon: TrendingUp },
   { href: "/documents", label: "Documents", icon: FileText },
+  { href: "/plans", label: "Study plans", icon: CalendarCheck },
   { href: "/notes", label: "Notes", icon: NotebookPen },
   { href: "/summaries", label: "Summaries", icon: ScrollText },
   { href: "/flashcards", label: "Flashcards", icon: Layers },
