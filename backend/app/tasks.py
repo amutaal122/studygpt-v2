@@ -1,0 +1,33 @@
+import asyncio
+
+from celery import Celery
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.config import get_settings
+from app.ingestion.embedder import get_embedder
+from app.ingestion.service import ingest_document
+
+_settings = get_settings()
+celery_app = Celery("studygpt", broker=_settings.redis_url, backend=_settings.redis_url)
+celery_app.conf.task_acks_late = True
+celery_app.conf.worker_prefetch_multiplier = 1
+
+
+async def _run(document_id: str) -> None:
+    s = get_settings()
+    engine = create_async_engine(s.database_url, pool_pre_ping=True)  # fresh engine: new event loop per task
+    try:
+        embedder = get_embedder(s.embedder_backend, s.embedder_model, s.embedding_dim)
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            await ingest_document(session, document_id, embedder, max_chars=s.chunk_max_chars)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="ingest_document", autoretry_for=(ConnectionError,), retry_backoff=True, max_retries=3)
+def ingest_document_task(document_id: str) -> None:
+    asyncio.run(_run(document_id))
+
+
+def enqueue_ingestion(document_id: str) -> None:
+    ingest_document_task.delay(document_id)
