@@ -24,3 +24,4 @@ class UsageOut(BaseModel):
     max_file_mb: int
     max_documents: int
     features: list[str]
+    own_keys: list[str] = []  # providers with a usable own key: requests then skip the caps

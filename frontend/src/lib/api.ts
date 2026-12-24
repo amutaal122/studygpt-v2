@@ -30,7 +30,11 @@ export type Usage = {
   max_file_mb: number;
   max_documents: number;
   features: string[];
+  own_keys: string[];
 };
+export type KeyProvider = "groq" | "gemini" | "openrouter";
+export type StoredKey = { provider: KeyProvider; hint: string; usable: boolean };
+export type KeysOut = { enabled: boolean; keys: StoredKey[] };
 export type QuizQuestion = {
   id: string;
   ordinal: number;

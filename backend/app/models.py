@@ -154,6 +154,19 @@ class FocusSession(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class UserApiKey(Base):
+    """A student's own LLM provider key (bring your own key), Fernet-encrypted. See app/llm/byo.py."""
+    __tablename__ = "user_api_keys"
+    __table_args__ = (UniqueConstraint("user_id", "provider", name="uq_user_api_key_provider"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(16))  # groq | gemini | openrouter
+    key_encrypted: Mapped[str] = mapped_column(Text)
+    hint: Mapped[str] = mapped_column(String(8))  # last 4 characters, for display
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Summary(Base):
     __tablename__ = "summaries"
 

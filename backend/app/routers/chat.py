@@ -15,6 +15,7 @@ from app.config import Settings, get_settings
 from app.db import get_session, get_sessionmaker
 from app.entitlements import require_feature
 from app.ingestion.embedder import Embedder
+from app.llm.byo import user_router
 from app.llm.factory import get_router
 from app.llm.router import LLMRouter
 from app.models import Conversation, Message, User
@@ -28,7 +29,12 @@ def get_stream_sessionmaker() -> async_sessionmaker[AsyncSession]:
     return get_sessionmaker()
 
 
-def get_llm_router(settings: Settings = Depends(get_settings)) -> LLMRouter:
+async def get_llm_router(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session),
+                         settings: Settings = Depends(get_settings)) -> LLMRouter:
+    """The student's own keys when they saved any (see app/llm/byo.py), otherwise the shared free providers."""
+    own = await user_router(session, user.id, settings)
+    if own is not None:
+        return own
     r = get_router(settings)
     if not r.providers:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,

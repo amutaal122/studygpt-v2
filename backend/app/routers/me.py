@@ -3,9 +3,11 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
+from app.config import Settings, get_settings
 from app.db import get_session
 from app.entitlements import requests_today, tokens_used_this_month
 from app.levels import Level
+from app.llm.byo import list_keys
 from app.models import User
 from app.schemas import UsageOut
 
@@ -31,7 +33,8 @@ async def set_preferences(body: PreferencesIn, user: User = Depends(get_current_
 
 
 @router.get("/usage", response_model=UsageOut)
-async def usage(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+async def usage(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session),
+                settings: Settings = Depends(get_settings)):
     p = user.plan
     return UsageOut(
         plan=p.code,
@@ -42,4 +45,5 @@ async def usage(user: User = Depends(get_current_user), session: AsyncSession = 
         max_file_mb=p.max_file_mb,
         max_documents=p.max_documents,
         features=list(p.features),
+        own_keys=[k.provider for k in await list_keys(session, user.id, settings) if k.usable],
     )
