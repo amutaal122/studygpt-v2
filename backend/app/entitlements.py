@@ -11,7 +11,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
+from app.config import Settings, get_settings
 from app.db import get_session
+from app.llm.byo import BYO_PREFIX, has_usable_key
 from app.models import Document, UsageLedger, User
 
 
@@ -28,9 +30,14 @@ def _day_start() -> datetime:
     return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def _shared_pool():
+    """Usage that ran on the student's own key does not count toward the plan's caps."""
+    return UsageLedger.model.not_like(BYO_PREFIX + "%")
+
+
 async def tokens_used_this_month(session: AsyncSession, user_id: str) -> int:
     q = select(func.coalesce(func.sum(UsageLedger.tokens_in + UsageLedger.tokens_out), 0)).where(
-        UsageLedger.user_id == user_id, UsageLedger.created_at >= _month_start()
+        UsageLedger.user_id == user_id, UsageLedger.created_at >= _month_start(), _shared_pool()
     )
     return int((await session.execute(q)).scalar_one())
 
@@ -38,7 +45,8 @@ async def tokens_used_this_month(session: AsyncSession, user_id: str) -> int:
 async def requests_today(session: AsyncSession, user_id: str) -> int:
     # Follow-up suggestions are a cheap side call: they use tokens but do not eat the daily request cap.
     q = select(func.count(UsageLedger.id)).where(
-        UsageLedger.user_id == user_id, UsageLedger.created_at >= _day_start(), UsageLedger.feature != "suggest"
+        UsageLedger.user_id == user_id, UsageLedger.created_at >= _day_start(), UsageLedger.feature != "suggest",
+        _shared_pool(),
     )
     return int((await session.execute(q)).scalar_one())
 
@@ -60,10 +68,12 @@ def require_feature(feature: str):
     """Dependency: plan includes the feature, monthly token cap and daily request cap not exceeded."""
 
     async def _dep(
-        user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)
+        user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session),
+        settings: Settings = Depends(get_settings),
     ) -> User:
         ensure_feature(user, feature)
-        await ensure_quota(session, user)
+        if not await has_usable_key(session, user.id, settings):  # own key: requests run on the student's quota
+            await ensure_quota(session, user)
         return user
 
     return _dep

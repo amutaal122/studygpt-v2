@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, ClipboardCheck, FileText, Layers, LogOut, MessageSquare, NotebookPen, PanelLeft, Search, Timer, TrendingUp, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
+import { CalendarCheck, ClipboardCheck, FileText, KeyRound, Layers, LogOut, MessageSquare, NotebookPen, PanelLeft, Search, Timer, TrendingUp, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -126,7 +126,7 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
           <div className="mb-3" title={`${usage.tokens_used.toLocaleString()} of ${usage.tokens_cap.toLocaleString()} tokens this month`}>
             <div className="mb-1 flex justify-between text-xs text-muted">
               <span className="capitalize">{usage.plan} plan</span>
-              <span>{pct}% used</span>
+              <span>{usage.own_keys?.length ? "Own key" : `${pct}% used`}</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
               <div className={`h-full rounded-full ${pct >= 90 ? "bg-red-400" : "bg-white/70"}`} style={{ width: `${pct}%` }} />
@@ -135,6 +135,9 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
         )}
         <div className="flex items-center justify-between gap-2">
           <span className="truncate text-sm text-muted" title={session?.user.email ?? ""}>{session?.user.email}</span>
+          <Link href="/settings" aria-label="Settings" title="Settings: your own API keys" className="ml-auto rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white">
+            <KeyRound className="size-4" />
+          </Link>
           <button onClick={signOut} aria-label="Sign out" title="Sign out" className="rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white">
             <LogOut className="size-4" />
           </button>
