@@ -3,8 +3,10 @@
 import { ArrowLeft, Check, Copy, FileText, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Markdown } from "@/components/Markdown";
+import { MindMap } from "@/components/MindMap";
+import { parseMindMap } from "@/lib/mindmap";
 import { btnGhost, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import { api, type Summary } from "@/lib/api";
 
@@ -14,6 +16,7 @@ export default function SummaryPage() {
   const [s, setS] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [outline, setOutline] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -42,6 +45,7 @@ export default function SummaryPage() {
     }
   }
 
+  const mapNodes = useMemo(() => (s?.kind === "mind_map" ? parseMindMap(s.content) : []), [s]);
   const sampled = s && s.coverage.sections_used < s.coverage.sections_total;
 
   return (
@@ -64,7 +68,15 @@ export default function SummaryPage() {
               Use chat for details it skipped.
             </p>
           )}
-          <Markdown text={s.content} sources={s.sources} />
+          {s.kind === "mind_map" && mapNodes.length > 0 && (
+            <>
+              <MindMap nodes={mapNodes} sources={s.sources} />
+              <button onClick={() => setOutline((o) => !o)} aria-pressed={outline} className="mt-3 text-sm text-muted underline hover:text-white">
+                {outline ? "Hide outline" : "Show as outline"}
+              </button>
+            </>
+          )}
+          {(s.kind !== "mind_map" || mapNodes.length === 0 || outline) && <Markdown text={s.content} sources={s.sources} />}
           {s.sources.length > 0 && (
             <ul className="mt-8 flex flex-wrap gap-2 border-t border-line pt-4" aria-label="Sources">
               {s.sources.map((x) => (

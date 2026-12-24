@@ -104,3 +104,22 @@ async def test_gpt_oss_style_citations_are_accepted(pg_sessionmaker, tmp_path):
         app.dependency_overrides.clear()
     b = r.json()
     assert r.status_code == 200 and "[1]" in b["content"] and "[2]" in b["content"] and "【" not in b["content"] and "9" not in b["content"]
+
+
+MAP = ("- Cell biology [1]\n  - Mitochondria [1]\n    - Make most of the ATP [1]\n  - Ribosomes [2]\n"
+       "    - Build proteins from mRNA [2]\n    - Invented branch [9]")
+
+
+async def test_mind_map_is_a_cited_nested_list_with_invalid_markers_stripped(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    llm = ScriptedProvider([MAP])
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            r = await post(c, kind="mind_map")
+    finally:
+        app.dependency_overrides.clear()
+    b = r.json()
+    assert r.status_code == 200 and b["kind"] == "mind_map" and b["title"].startswith("Mind map: ")
+    assert "[9]" not in b["content"] and "Invented branch" in b["content"]  # the node stays, the bad marker goes
+    assert b["content"].splitlines()[1].startswith("  - Mitochondria") and {s["n"] for s in b["sources"]} == {1, 2}
+    assert "ONE top-level bullet" in llm.prompts[0][0]["content"]
