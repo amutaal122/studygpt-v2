@@ -1,0 +1,228 @@
+import logging
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Annotated, Literal
+
+from app.auth import get_current_user
+from app.db import get_session
+from app.entitlements import ensure_feature, require_feature
+from app.flashcards.generate import CardGenerationFailed, NoContent, generate_deck
+from app.flashcards.scheduler import CardState, preview, schedule
+from app.llm.base import AllProvidersUnavailable
+from app.llm.router import LLMRouter
+from app.models import Card, Deck, Review, User
+from app.routers.chat import get_llm_router
+
+log = logging.getLogger("studygpt.flashcards")
+router = APIRouter(prefix="/flashcards", tags=["flashcards"])
+
+MAX_CARDS_PER_USER = 5000  # storage guard
+
+
+class DeckRequest(BaseModel):
+    document_ids: list[str] | None = Field(default=None, max_length=20)
+    n_cards: int = Field(default=10, ge=1, le=40)
+
+
+class CardIn(BaseModel):
+    front: str = Field(min_length=1, max_length=600)
+    back: str = Field(min_length=1, max_length=1200)
+    topic: str = Field(default="", max_length=120)
+
+
+class CardPatch(BaseModel):
+    front: str | None = Field(default=None, min_length=1, max_length=600)
+    back: str | None = Field(default=None, min_length=1, max_length=1200)
+    topic: str | None = Field(default=None, max_length=120)
+
+
+class ReviewIn(BaseModel):
+    rating: Literal["again", "hard", "good", "easy"]
+
+
+def _state(c: Card) -> CardState:
+    return CardState(ease=float(c.ease), interval_days=c.interval_days, repetitions=c.repetitions, lapses=c.lapses)
+
+
+def _card_out(c: Card, now: datetime | None = None) -> dict:
+    out = {"id": c.id, "deck_id": c.deck_id, "front": c.front, "back": c.back, "topic": c.topic, "source": c.source,
+           "due_at": c.due_at, "interval_days": c.interval_days, "repetitions": c.repetitions, "lapses": c.lapses,
+           "ease": float(c.ease), "new": c.last_reviewed_at is None}
+    if now is not None:
+        out["next_intervals"] = preview(_state(c), now)
+    return out
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+async def _deck(session: AsyncSession, user: User, deck_id: str) -> Deck:
+    d = await session.get(Deck, deck_id)
+    if d is None or d.user_id != user.id:  # same 404 for missing and foreign
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Deck not found")
+    return d
+
+
+async def _card(session: AsyncSession, user: User, card_id: str) -> Card:
+    c = await session.get(Card, card_id)
+    if c is None or c.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Card not found")
+    return c
+
+
+async def _check_card_cap(session: AsyncSession, user: User, adding: int) -> None:
+    n = (await session.execute(select(func.count(Card.id)).where(Card.user_id == user.id))).scalar_one()
+    if n + adding > MAX_CARDS_PER_USER:
+        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED,
+                            {"message": f"Card limit ({MAX_CARDS_PER_USER}) reached", "upgrade": True})
+
+
+@router.post("/decks", status_code=status.HTTP_201_CREATED)
+async def create_deck(req: DeckRequest, user: User = Depends(require_feature("flashcards")),
+                      session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+    """Generate a deck from the student's processed documents. Each card keeps its source quote."""
+    await _check_card_cap(session, user, req.n_cards)
+    try:
+        deck, cards = await generate_deck(session, user.id, llm, document_ids=req.document_ids, n_cards=req.n_cards)
+    except NoContent:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "No processed document content to build flashcards from. Upload a document and wait "
+                            "until it is ready.")
+    except AllProvidersUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The AI service is busy. Please try again in a minute.")
+    except CardGenerationFailed as e:
+        log.warning("flashcard generation failed: %s", e)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not generate reliable flashcards from this content. "
+                                                         "Try again or choose a different document.")
+    return {"id": deck.id, "title": deck.title, "count": len(cards), "requested": req.n_cards,
+            "cards": [_card_out(c) for c in cards]}
+
+
+@router.get("/decks")
+async def list_decks(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    now = _now()
+    decks = (await session.execute(select(Deck).where(Deck.user_id == user.id).order_by(Deck.created_at.desc())
+                                   .limit(200))).scalars().all()
+    counts = {d_id: (total, due) for d_id, total, due in (await session.execute(
+        select(Card.deck_id, func.count(Card.id), func.count(Card.id).filter(Card.due_at <= now))
+        .where(Card.user_id == user.id).group_by(Card.deck_id))).all()}
+    return [{"id": d.id, "title": d.title, "created_at": d.created_at,
+             "cards": counts.get(d.id, (0, 0))[0], "due": counts.get(d.id, (0, 0))[1]} for d in decks]
+
+
+@router.get("/decks/{deck_id}")
+async def get_deck(deck_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    deck = await _deck(session, user, deck_id)
+    cards = (await session.execute(select(Card).where(Card.deck_id == deck.id).order_by(Card.ordinal))).scalars().all()
+    return {"id": deck.id, "title": deck.title, "created_at": deck.created_at, "cards": [_card_out(c) for c in cards]}
+
+
+@router.delete("/decks/{deck_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_deck(deck_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    await session.delete(await _deck(session, user, deck_id))
+    await session.commit()
+
+
+@router.post("/decks/{deck_id}/cards", status_code=status.HTTP_201_CREATED)
+async def add_card(deck_id: str, body: CardIn, user: User = Depends(get_current_user),
+                   session: AsyncSession = Depends(get_session)):
+    """Add your own card to a deck (no LLM, no quota). It is due immediately."""
+    ensure_feature(user, "flashcards")
+    deck = await _deck(session, user, deck_id)
+    await _check_card_cap(session, user, 1)
+    last = (await session.execute(select(func.coalesce(func.max(Card.ordinal), 0)).where(Card.deck_id == deck.id))).scalar_one()
+    card = Card(deck_id=deck.id, user_id=user.id, ordinal=last + 1, front=body.front.strip(), back=body.back.strip(),
+                topic=body.topic.strip(), source={})
+    session.add(card)
+    await session.commit()
+    return _card_out(card)
+
+
+@router.patch("/cards/{card_id}")
+async def edit_card(card_id: str, body: CardPatch, user: User = Depends(get_current_user),
+                    session: AsyncSession = Depends(get_session)):
+    card = await _card(session, user, card_id)
+    for field in ("front", "back", "topic"):
+        v = getattr(body, field)
+        if v is not None:
+            if field != "topic" and not v.strip():
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{field} cannot be blank")
+            setattr(card, field, v.strip())
+    await session.commit()
+    return _card_out(card)
+
+
+@router.delete("/cards/{card_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_card(card_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    await session.delete(await _card(session, user, card_id))
+    await session.commit()
+
+
+@router.get("/due")
+async def due_cards(deck_id: str | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 20,
+                    user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    """Cards due now (oldest first), each with what every rating button would schedule."""
+    now = _now()
+    stmt = select(Card).where(Card.user_id == user.id, Card.due_at <= now)
+    if deck_id:
+        await _deck(session, user, deck_id)
+        stmt = stmt.where(Card.deck_id == deck_id)
+    cards = (await session.execute(stmt.order_by(Card.due_at, Card.ordinal).limit(limit))).scalars().all()
+    return {"count": len(cards), "cards": [_card_out(c, now) for c in cards]}
+
+
+@router.post("/cards/{card_id}/review")
+async def review_card(card_id: str, body: ReviewIn, user: User = Depends(get_current_user),
+                      session: AsyncSession = Depends(get_session)):
+    """Record how well the student remembered the card and schedule its next review (SM-2)."""
+    ensure_feature(user, "flashcards")
+    card = await _card(session, user, card_id)
+    now = _now()
+    prev = _state(card)
+    new, due = schedule(prev, body.rating, now)
+    card.ease, card.interval_days = Decimal(str(round(new.ease, 2))), new.interval_days
+    card.repetitions, card.lapses = new.repetitions, new.lapses
+    card.due_at, card.last_reviewed_at = due, now
+    session.add(Review(card_id=card.id, user_id=user.id, rating=body.rating, prev_interval_days=prev.interval_days,
+                       new_interval_days=new.interval_days, reviewed_at=now))
+    await session.commit()
+    return _card_out(card, now)
+
+
+@router.get("/stats")
+async def stats(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    now = _now()
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    total, due, new = (await session.execute(select(
+        func.count(Card.id), func.count(Card.id).filter(Card.due_at <= now),
+        func.count(Card.id).filter(Card.last_reviewed_at.is_(None))).where(Card.user_id == user.id))).one()
+    today = (await session.execute(select(func.count(Review.id)).where(
+        Review.user_id == user.id, Review.reviewed_at >= day_start))).scalar_one()
+    month = (await session.execute(select(Review.rating, func.count(Review.id)).where(
+        Review.user_id == user.id, Review.reviewed_at >= now - timedelta(days=30)).group_by(Review.rating))).all()
+    by = dict(month)
+    n30 = sum(by.values())
+    return {"cards": total, "due": due, "new": new, "reviewed_today": today, "reviews_30d": n30,
+            "retention_30d": round((by.get("good", 0) + by.get("easy", 0) + by.get("hard", 0)) / n30, 3) if n30 else None}
+
+
+def _tsv(s: str) -> str:
+    s = " ".join((s or "").split())  # no tabs/newlines inside a field
+    return " " + s if s[:1] in ("=", "+", "-", "@") else s  # neutralise spreadsheet formula injection
+
+
+@router.get("/decks/{deck_id}/export", response_class=PlainTextResponse)
+async def export_deck(deck_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    """Tab-separated front, back, tags: import into Anki via File > Import."""
+    deck = await _deck(session, user, deck_id)
+    cards = (await session.execute(select(Card).where(Card.deck_id == deck.id).order_by(Card.ordinal))).scalars().all()
+    lines = [f"{_tsv(c.front)}\t{_tsv(c.back)}\t{_tsv(c.topic).replace(' ', '_')}" for c in cards]
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/tab-separated-values; charset=utf-8",
+                             headers={"Content-Disposition": 'attachment; filename="deck.tsv"'})
