@@ -1,6 +1,7 @@
 "use client";
 
-import { CheckCircle2, ClipboardCheck, Clock, Loader2, Timer, XCircle } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Clock, Layers, Loader2, Timer, XCircle } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp, useBackgroundJob } from "@/components/AppContext";
@@ -305,6 +306,20 @@ function Results({ quiz, res, onRetake, onRetakeMissed, onRegraded, onNew }: {
   const { refreshUsage } = useApp();
   const [grading, setGrading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deck, setDeck] = useState<{ state: "idle" | "saving" | "done"; id?: string; added?: number; already?: number }>({ state: "idle" });
+  const missedCount = res.results.filter((r) => r.correct !== true).length;
+
+  async function toFlashcards() {
+    setDeck({ state: "saving" });
+    setError(null);
+    try {
+      const r = await api<{ deck_id: string; added: number; already_there: number }>(`/quizzes/${quiz.id}/attempts/${res.attempt_id}/flashcards`, { method: "POST" });
+      setDeck({ state: "done", id: r.deck_id, added: r.added, already: r.already_there });
+    } catch (e) {
+      setError(errorMessage(e));
+      setDeck({ state: "idle" });
+    }
+  }
 
   async function regrade() {
     setGrading(true);
@@ -334,9 +349,21 @@ function Results({ quiz, res, onRetake, onRetakeMissed, onRegraded, onNew }: {
             </button>
           )}
           {onRetakeMissed && <button onClick={onRetakeMissed} className={btnGhost}>Retake missed questions</button>}
+          {missedCount > 0 && deck.state !== "done" && (
+            <button onClick={toFlashcards} disabled={deck.state === "saving"} className={btnGhost}>
+              {deck.state === "saving" ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />} Make flashcards from missed
+            </button>
+          )}
           <button onClick={onRetake} className={btnGhost}>Retake</button>
           <button onClick={onNew} className={btnPrimary}>New quiz</button>
         </div>
+        {deck.state === "done" && (
+          <p role="status" className="mt-3 text-sm text-emerald-300">
+            {deck.added ? `Added ${deck.added} card${deck.added === 1 ? "" : "s"}` : "Those cards were already in your deck"}
+            {deck.added && deck.already ? ` (${deck.already} already there)` : ""}.{" "}
+            <Link href={`/flashcards/${deck.id}`} className="underline hover:text-white pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">Open the deck</Link>
+          </p>
+        )}
       </div>
 
       {res.by_topic.length > 0 && (
