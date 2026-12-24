@@ -73,6 +73,9 @@ class UsageLedger(Base):
     cost_usd: Mapped[float] = mapped_column(Numeric(12, 6), default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
+    # Quota checks run on every AI request: "this user's rows since the start of the day/month".
+    __table_args__ = (Index("ix_usage_ledger_user_created", "user_id", "created_at"),)
+
 
 class Document(Base):
     __tablename__ = "documents"

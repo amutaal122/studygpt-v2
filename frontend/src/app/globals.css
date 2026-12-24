@@ -45,3 +45,11 @@ body {
 
 .caret::after { content: "▍"; animation: blink 1s steps(2) infinite; margin-left: 1px; }
 @keyframes blink { 50% { opacity: 0; } }
+
+/* Print / save as PDF: black on white, no app chrome. */
+@media print {
+  html, body { background: #fff !important; color: #000 !important; height: auto !important; }
+  * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
+  .md a { text-decoration: none !important; }
+  .h-full, .overflow-y-auto { height: auto !important; overflow: visible !important; }
+}

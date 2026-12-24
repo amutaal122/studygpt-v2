@@ -14,6 +14,7 @@ from app.auth import get_current_user
 from app.db import get_session
 from app.models import Card, Deck, Note, ShareLink, Summary, User
 from app.routers.flashcards import _check_card_cap
+from app.ratelimit import limit_ip
 from app.routers.notes import MAX_CONTENT, MAX_NOTES
 
 router = APIRouter(tags=["shares"])
@@ -85,7 +86,7 @@ async def _cards(session: AsyncSession, deck_id: str) -> list[Card]:
                                        .order_by(Card.ordinal).limit(MAX_PUBLIC_CARDS))).scalars().all())
 
 
-@router.get("/public/{token}")
+@router.get("/public/{token}", dependencies=[Depends(limit_ip("public", "public_views_per_minute"))])
 async def public_view(token: str, session: AsyncSession = Depends(get_session)):
     """No sign-in needed. Only what the page shows: no owner, no document ids, no review state."""
     link, item = await _shared_item(session, token)
@@ -108,7 +109,7 @@ def _summary_as_note(s: Summary) -> str:
                         if refs else "")
 
 
-@router.post("/public/{token}/copy", status_code=status.HTTP_201_CREATED)
+@router.post("/public/{token}/copy", status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_ip("copy", 20))])
 async def save_copy(token: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
     """Save a copy into the visitor's own account: decks as decks, notes and summaries as notes."""
     link, item = await _shared_item(session, token)

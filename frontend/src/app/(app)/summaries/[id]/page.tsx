@@ -1,12 +1,14 @@
 "use client";
 
-import { ArrowLeft, Check, Copy, FileText, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Copy, Download, FileText, Printer, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { MindMap } from "@/components/MindMap";
 import { ShareButton } from "@/components/ShareButton";
+import { SpeakButton } from "@/components/SpeakButton";
+import { downloadText, fileName } from "@/lib/download";
 import { parseMindMap } from "@/lib/mindmap";
 import { btnGhost, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import { api, type Summary } from "@/lib/api";
@@ -52,7 +54,10 @@ export default function SummaryPage() {
   return (
     <Page title={s?.title ?? "Summary"} action={
       s && (
-        <div className="flex gap-2">
+        <div className="flex gap-2 print:hidden">
+          <SpeakButton text={s.content} className={btnGhost} label="Listen" />
+          <button onClick={() => downloadText(fileName(s.title, "md"), `# ${s.title}\n\n${s.content}\n`)} aria-label="Download as Markdown" title="Download (.md)" className={btnGhost}><Download className="size-4" /></button>
+          <button onClick={() => window.print()} aria-label="Print or save as PDF" title="Print / save as PDF" className={btnGhost}><Printer className="size-4" /></button>
           <ShareButton kind="summary" itemId={id} />
           <button onClick={copy} className={btnGhost}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? "Copied" : "Copy"}</button>
           <button onClick={remove} aria-label="Delete summary" className={btnGhost}><Trash2 className="size-4" /></button>

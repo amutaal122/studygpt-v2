@@ -41,6 +41,10 @@ class NotePatch(BaseModel):
         return None if v is None else _title(v)
 
 
+class NoteCardsRequest(BaseModel):
+    n_cards: int = Field(default=10, ge=3, le=30)
+
+
 class AssistRequest(BaseModel):
     action: Action
     text: str = Field(min_length=1, max_length=4000)
@@ -116,3 +120,29 @@ async def assist(note_id: str, req: AssistRequest, user: User = Depends(require_
     if not text:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The AI returned nothing. Please try again.")
     return {"action": req.action, "text": text}
+
+
+MIN_NOTE_FOR_CARDS = 80  # characters: shorter notes cannot give meaningful cards
+
+
+@router.post("/{note_id}/flashcards", status_code=status.HTTP_201_CREATED)
+async def note_flashcards(note_id: str, req: NoteCardsRequest, user: User = Depends(require_feature("flashcards")),
+                          session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+    """Make a flashcard deck from the student's own note. Each card keeps a quote from the note."""
+    from app.flashcards.generate import CardGenerationFailed, NoContent, generate_deck
+    from app.routers.flashcards import _check_card_cap
+
+    n = await _own(session, user, note_id)
+    if len(n.content.strip()) < MIN_NOTE_FOR_CARDS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Write a bit more in this note first.")
+    await _check_card_cap(session, user, req.n_cards)
+    try:
+        deck, cards = await generate_deck(session, user.id, llm, document_ids=None, n_cards=req.n_cards,
+                                          level=user.level, note=(n.id, n.title, n.content))
+    except NoContent:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Write a bit more in this note first.")
+    except (AllProvidersUnavailable, ProviderError):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The AI service is busy. Please try again in a minute.")
+    except CardGenerationFailed:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not make reliable flashcards from this note. Try again.")
+    return {"id": deck.id, "title": deck.title, "count": len(cards)}

@@ -15,6 +15,7 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.llm.byo import BYO_PREFIX, has_usable_key
 from app.models import Document, UsageLedger, User
+from app.ratelimit import check_user, get_limiter
 
 
 def _upgrade(detail: str, code: int = status.HTTP_402_PAYMENT_REQUIRED) -> HTTPException:
@@ -69,9 +70,10 @@ def require_feature(feature: str):
 
     async def _dep(
         user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session),
-        settings: Settings = Depends(get_settings),
+        settings: Settings = Depends(get_settings), limiter=Depends(get_limiter),
     ) -> User:
         ensure_feature(user, feature)
+        await check_user(limiter, "ai", user.id, settings.ai_requests_per_minute)  # burst limit, own key or not
         if not await has_usable_key(session, user.id, settings):  # own key: requests run on the student's quota
             await ensure_quota(session, user)
         return user

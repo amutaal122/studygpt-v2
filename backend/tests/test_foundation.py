@@ -80,8 +80,10 @@ async def test_entitlement_feature_and_quota(sessionmaker):
         settings = Settings(jwt_secret="x" * 32, key_encryption_key=None)  # no own keys: plan caps apply
         _check = require_feature("chat")
 
+        from app.ratelimit import NoLimiter
+
         async def check(user, session):
-            return await _check(user=user, session=session, settings=settings)
+            return await _check(user=user, session=session, settings=settings, limiter=NoLimiter())
 
         assert await check(user=user, session=s) is user  # allowed
 
@@ -89,7 +91,7 @@ async def test_entitlement_feature_and_quota(sessionmaker):
         import pytest
 
         with pytest.raises(HTTPException) as e:
-            await require_feature("notes_ai")(user=user, session=s, settings=settings)
+            await require_feature("notes_ai")(user=user, session=s, settings=settings, limiter=NoLimiter())
         assert e.value.status_code == 402
 
         await record_usage(s, "u1", "chat", "test-model", 100_000, 60_000)  # over 150k cap

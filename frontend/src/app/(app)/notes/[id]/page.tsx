@@ -1,12 +1,14 @@
 "use client";
 
-import { ArrowLeft, Eye, Loader2, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Eye, Layers, Loader2, Pencil, Printer, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { Markdown } from "@/components/Markdown";
 import { ShareButton } from "@/components/ShareButton";
+import { SpeakButton } from "@/components/SpeakButton";
+import { downloadText, fileName } from "@/lib/download";
 import { btnGhost, btnPrimary, ErrorBox, errorMessage, Spinner } from "@/components/ui";
 import { api, type Note, type NoteAction } from "@/lib/api";
 
@@ -34,6 +36,7 @@ export default function NoteEditor() {
   const [busy, setBusy] = useState<NoteAction | null>(null);
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cards, setCards] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const dirty = useRef<{ title?: string; content?: string }>({});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -122,6 +125,20 @@ export default function NoteEditor() {
     }
   }
 
+  async function makeCards() {
+    await flush();
+    setCards(true);
+    setError(null);
+    try {
+      const d = await api<{ id: string }>(`/notes/${id}/flashcards`, { method: "POST", body: JSON.stringify({ n_cards: 10 }) });
+      refreshUsage();
+      router.push(`/flashcards/${d.id}`);
+    } catch (e) {
+      setError(errorMessage(e));
+      setCards(false);
+    }
+  }
+
   if (!note) return <div className="p-16">{error ? <ErrorBox>{error}</ErrorBox> : <Spinner />}</div>;
 
   return (
@@ -133,6 +150,12 @@ export default function NoteEditor() {
             <span className="text-xs text-muted" role="status">{saved === "saving" ? "Saving…" : saved === "error" ? "Not saved. Retrying on your next edit." : "Saved"}</span>
             <button onClick={() => setPreview((p) => !p)} className={btnGhost} aria-pressed={preview}>
               {preview ? <><Pencil className="size-4" /> Edit</> : <><Eye className="size-4" /> Preview</>}
+            </button>
+            <SpeakButton text={content} className={btnGhost} label="Listen" />
+            <button onClick={() => downloadText(fileName(title || "Untitled", "md"), `# ${title || "Untitled"}\n\n${content}\n`)} aria-label="Download as Markdown" title="Download (.md)" className={btnGhost}><Download className="size-4" /></button>
+            <button onClick={() => { setPreview(true); setTimeout(() => window.print(), 50); }} aria-label="Print or save as PDF" title="Print / save as PDF" className={btnGhost}><Printer className="size-4" /></button>
+            <button onClick={makeCards} disabled={cards} aria-label="Make flashcards from this note" title="Make flashcards" className={btnGhost}>
+              {cards ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
             </button>
             <ShareButton kind="note" itemId={id} />
             <button onClick={remove} aria-label="Delete note" title="Delete" className={btnGhost}><Trash2 className="size-4" /></button>
