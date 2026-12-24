@@ -142,6 +142,18 @@ class StudyPlan(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class FocusSession(Base):
+    __tablename__ = "focus_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    plan_id: Mapped[str | None] = mapped_column(ForeignKey("study_plans.id", ondelete="SET NULL"), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(16), nullable=True)  # plan task id e.g. "3-0"
+    label: Mapped[str] = mapped_column(String(200), default="Focus session")
+    minutes: Mapped[int] = mapped_column(Integer)  # completed duration
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
 class Summary(Base):
     __tablename__ = "summaries"
 

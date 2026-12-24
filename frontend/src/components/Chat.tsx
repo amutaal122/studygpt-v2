@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, FileText, Loader2, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, FileText, Loader2, Mic, MicOff, Paperclip, Plus, Square, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "./AppContext";
@@ -45,11 +45,13 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   const [mode, setMode] = useState<AnswerMode>("tutor");
   const [slashIdx, setSlashIdx] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
+  const [listening, setListening] = useState(false);
   const convRef = useRef<string | null>(conversationId ?? null);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const recRef = useRef<SpeechRecognition | null>(null);
 
   // Load an existing conversation.
   useEffect(() => {
@@ -67,7 +69,39 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     return () => { alive = false; };
   }, [conversationId]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => () => { abortRef.current?.abort(); recRef.current?.abort(); }, []);
+
+  const toggleMic = useCallback(() => {
+    if (listening) {
+      recRef.current?.stop();
+      return;
+    }
+    const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    if (!SR) return;
+    const rec = new SR();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = ""; // browser default = user's language
+    let final = "";
+    rec.onresult = (e: SpeechRecognitionEvent) => {
+      let interim = "";
+      for (let i = 0; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) final += t;
+        else interim += t;
+      }
+      setInput((prev) => {
+        const base = prev.trimEnd();
+        const space = base ? " " : "";
+        return final ? base + space + final.trim() + (interim ? " " + interim : "") : base + space + interim;
+      });
+    };
+    rec.onend = () => { setListening(false); recRef.current = null; };
+    rec.onerror = () => { setListening(false); recRef.current = null; };
+    recRef.current = rec;
+    rec.start();
+    setListening(true);
+  }, [listening]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
@@ -273,6 +307,12 @@ export function Chat({ conversationId }: { conversationId?: string }) {
             maxLength={4000}
             className="max-h-52 min-h-10 flex-1 resize-none bg-transparent py-2 text-[16px] leading-6 outline-none placeholder:text-muted"
           />
+          {typeof window !== "undefined" && (window.SpeechRecognition ?? window.webkitSpeechRecognition) && (
+            <button onClick={toggleMic} aria-label={listening ? "Stop listening" : "Voice input"}
+              className={`mb-0.5 rounded-full p-2 transition ${listening ? "bg-red-500 text-white animate-pulse" : "text-white hover:bg-white/10"}`}>
+              {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+            </button>
+          )}
           {busy ? (
             <button onClick={() => abortRef.current?.abort()} aria-label="Stop generating"
               className="mb-0.5 rounded-full bg-white p-2.5 text-black"><Square className="size-4 fill-current" /></button>
