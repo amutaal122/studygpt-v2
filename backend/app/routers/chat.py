@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth import get_current_user
 from app.chat.service import ChatRequest, run_chat, start_conversation
+from app.chat.suggest import NotFound, get_suggestions
+from app.llm.base import AllProvidersUnavailable
 from app.config import Settings, get_settings
 from app.db import get_session, get_sessionmaker
 from app.entitlements import require_feature
@@ -76,6 +78,7 @@ class MessageOut(BaseModel):
     content: str
     kind: str
     citations: list
+    suggestions: list | None = None
     created_at: object
 
 
@@ -95,3 +98,17 @@ async def conversation_messages(conversation_id: str, user: User = Depends(get_c
     rows = await session.execute(select(Message).where(Message.conversation_id == conv.id)
                                  .order_by(Message.created_at))
     return rows.scalars().all()
+
+
+@router.post("/conversations/{conversation_id}/messages/{message_id}/suggestions")
+async def message_suggestions(conversation_id: str, message_id: str,
+                              user: User = Depends(require_feature("chat")),
+                              session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+    """Three likely follow-up questions for an answer. Generated once, then saved with the message."""
+    try:
+        qs = await get_suggestions(session, user.id, llm, conversation_id, message_id, level=user.level)
+    except NotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+    except AllProvidersUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The AI service is busy. Please try again in a minute.")
+    return {"questions": qs}

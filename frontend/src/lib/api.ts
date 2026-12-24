@@ -96,7 +96,14 @@ export type Summary = SummaryItem & {
   cached?: boolean;
 };
 
-export type StoredMessage = { id: string; role: "user" | "assistant"; content: string; kind: string; citations: Source[] };
+export type StoredMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  kind: string;
+  citations: Source[];
+  suggestions: string[] | null;
+};
 
 /** An API error with a message that is safe to show the student. */
 export class ApiError extends Error {

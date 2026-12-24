@@ -9,9 +9,11 @@ import { isPending, useDocuments } from "@/lib/useDocuments";
 
 type Msg = {
   id: string;
+  serverId?: string;
   role: "user" | "assistant";
   content: string;
   sources: Source[];
+  suggestions?: string[];
   streaming?: boolean;
   warning?: string;
   error?: string;
@@ -50,7 +52,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     api<StoredMessage[]>(`/conversations/${conversationId}/messages`)
       .then((rows) => {
         if (!alive) return;
-        setMessages(rows.map((m) => ({ id: m.id, role: m.role, content: m.content, sources: m.citations ?? [] })));
+        setMessages(rows.map((m) => ({ id: m.id, serverId: m.id, role: m.role, content: m.content, sources: m.citations ?? [], suggestions: m.suggestions ?? undefined })));
       })
       .catch((e) => {
         if (alive) setMessages([{ id: uid(), role: "assistant", content: "", sources: [], error: e instanceof ApiError ? e.message : "Could not load this chat." }]);
@@ -75,6 +77,15 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   const patchLast = (fn: (m: Msg) => Msg) =>
     setMessages((ms) => ms.map((m, i) => (i === ms.length - 1 ? fn(m) : m)));
 
+  // Follow-up questions are a nice-to-have: any failure is ignored.
+  const loadSuggestions = useCallback((conversation: string, messageId: string) => {
+    api<{ questions: string[] }>(`/conversations/${conversation}/messages/${messageId}/suggestions`, { method: "POST" })
+      .then((r) => {
+        if (r.questions.length) setMessages((ms) => ms.map((m) => (m.serverId === messageId ? { ...m, suggestions: r.questions } : m)));
+      })
+      .catch(() => {});
+  }, []);
+
   const send = useCallback(async (text: string) => {
     text = text.trim();
     if (!text || busy) return;
@@ -85,6 +96,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     let allSources: Source[] = [];
+    let doneId: string | null = null;
     try {
       for await (const ev of streamChat(
         { message: text, conversation_id: convRef.current, document_ids: selected.length ? selected : null, level },
@@ -99,7 +111,8 @@ export function Chat({ conversationId }: { conversationId?: string }) {
         } else if (ev.event === "token") {
           patchLast((m) => ({ ...m, content: m.content + ev.data.text }));
         } else if (ev.event === "done") {
-          patchLast((m) => ({ ...m, streaming: false, sources: ev.data.citations,
+          doneId = ev.data.message_id;
+          patchLast((m) => ({ ...m, streaming: false, serverId: ev.data.message_id, sources: ev.data.citations,
             warning: ev.data.warning === "uncited" ? "This answer did not cite your documents. Treat it with caution." : undefined }));
         } else if (ev.event === "error") {
           patchLast((m) => ({ ...m, streaming: false, error: ev.data.message }));
@@ -113,12 +126,13 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     } finally {
       patchLast((m) => (m.streaming ? { ...m, streaming: false } : m));
       void allSources;
+      if (doneId && convRef.current) loadSuggestions(convRef.current, doneId); // best effort, never blocks the chat
       setBusy(false);
       abortRef.current = null;
       refreshConversations();
       refreshUsage();
     }
-  }, [busy, selected, level, refreshConversations, refreshUsage]);
+  }, [busy, selected, level, refreshConversations, refreshUsage, loadSuggestions]);
 
   const empty = messages.length === 0 && !loadingHistory;
 
@@ -217,7 +231,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
           <div className="flex-1 overflow-y-auto" aria-live="polite">
             <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-4">
               {loadingHistory && <Loader2 className="mx-auto size-5 animate-spin text-muted" />}
-              {messages.map((m) => <Bubble key={m.id} m={m} />)}
+              {messages.map((m, i) => <Bubble key={m.id} m={m} onPick={i === messages.length - 1 && !busy ? send : undefined} />)}
               <div ref={bottomRef} />
             </div>
           </div>
@@ -228,7 +242,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   );
 }
 
-function Bubble({ m }: { m: Msg }) {
+function Bubble({ m, onPick }: { m: Msg; onPick?: (q: string) => void }) {
   if (m.role === "user") {
     return (
       <div className="flex justify-end">
@@ -258,6 +272,16 @@ function Bubble({ m }: { m: Msg }) {
         </ul>
       )}
       {m.warning && <p className="text-sm text-amber-300">{m.warning}</p>}
+      {onPick && m.suggestions && m.suggestions.length > 0 && (
+        <ul className="flex flex-col items-start gap-2 pt-2" aria-label="Suggested follow-up questions">
+          {m.suggestions.map((q) => (
+            <li key={q}>
+              <button onClick={() => onPick(q)} dir="auto"
+                className="rounded-2xl border border-line px-4 py-2 text-left text-sm hover:bg-white/10">{q}</button>
+            </li>
+          ))}
+        </ul>
+      )}
       {m.error && (
         <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
           {m.error}{m.upgrade && " Upgrade options are coming soon."}
