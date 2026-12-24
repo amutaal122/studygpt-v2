@@ -17,6 +17,7 @@ from app.chat.scope import is_greeting
 from app.config import Settings
 from app.entitlements import record_usage
 from app.ingestion.embedder import Embedder
+from app.levels import Level
 from app.llm.base import AllProvidersUnavailable, ProviderError, Usage
 from app.llm.router import LLMRouter, Started
 from app.models import Conversation, Document, Message
@@ -33,6 +34,7 @@ class ChatRequest(BaseModel):
     document_ids: list[str] | None = Field(default=None, max_length=20)
     # Where answers come from. (`mode` is reserved for study modes: tutor, quiz, flashcards, summary, ...)
     grounding: Literal["auto", "sources", "general"] = "auto"
+    level: Level | None = None  # None = the user's saved default level, if any
 
 
 def estimate_tokens(text: str) -> int:
@@ -135,7 +137,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 return
 
         # 3) Grounded (or general) answer from the free-provider router.
-        messages = build_messages(req.message, hits, history, use_sources=(mode == "sources"))
+        messages = build_messages(req.message, hits, history, use_sources=(mode == "sources"), level=req.level)
         yield meta(mode, hits, top)
 
         parts: list[str] = []

@@ -10,6 +10,7 @@ from app.chat.prompt import format_sources
 from app.entitlements import record_usage
 from app.llm.base import AllProvidersUnavailable, ProviderError
 from app.llm.complete import complete, extract_json
+from app.levels import level_rules
 from app.llm.router import LLMRouter
 from app.models import Chunk, Document, Quiz, QuizQuestion
 from app.quiz.validate import SourceChunk, ValidQuestion, validate_all
@@ -81,10 +82,12 @@ async def select_chunks(session: AsyncSession, user_id: str, document_ids: list[
 
 
 def build_prompt(chunks: list[SourceChunk], n: int, types: list[str], difficulty: str,
-                 avoid: list[str]) -> list[dict]:
+                 avoid: list[str], level: str | None = None) -> list[dict]:
     hits = [Hit(c.chunk_id, c.document_id, c.filename, c.page, c.heading, c.text, 0.0, None, []) for c in chunks]
     system = SYSTEM.format(difficulty=DIFFICULTY[difficulty], types=", ".join(types), n=n,
                            sources=format_sources(hits))
+    if lv := level_rules(level):
+        system += f"\n\n{lv}"
     user = f"Write {n} {difficulty} questions."
     if avoid:
         user += " Do not repeat these questions:\n" + "\n".join(f"- {q[:160]}" for q in avoid[:20])
@@ -92,7 +95,7 @@ def build_prompt(chunks: list[SourceChunk], n: int, types: list[str], difficulty
 
 
 async def generate_quiz(session: AsyncSession, user_id: str, router: LLMRouter, *, document_ids: list[str] | None,
-                        n_questions: int, types: list[str], difficulty: str, max_attempts: int = 2):
+                        n_questions: int, types: list[str], difficulty: str, level: str | None = None, max_attempts: int = 2):
     """Generate, validate and persist a quiz. Raises NoContent, QuizGenerationFailed, AllProvidersUnavailable."""
     chunks = await select_chunks(session, user_id, document_ids, n_questions)
     quiz_id = str(uuid.uuid4())
@@ -104,7 +107,7 @@ async def generate_quiz(session: AsyncSession, user_id: str, router: LLMRouter, 
     for attempt in range(max_attempts):
         need = n_questions - len(valid)
         ask = need if attempt == 0 else need + 1  # retries over-ask slightly: some get dropped
-        messages = build_prompt(chunks, ask, types, difficulty, [q.question for q in valid])
+        messages = build_prompt(chunks, ask, types, difficulty, [q.question for q in valid], level)
         try:
             c = await complete(router, messages, max_tokens=3500, temperature=0.4)
         except ProviderError as e:  # mid-stream failure after the router committed to a provider

@@ -49,6 +49,7 @@ async def chat(
     settings: Settings = Depends(get_settings),
 ):
     """Streamed (SSE) tutor answer. Events: meta, token (many), then done or error."""
+    req.level = req.level or user.level  # fall back to the saved default level
     conversation_id, history = await start_conversation(maker, user.id, req, settings.chat_history_messages)
 
     async def events() -> AsyncIterator[str]:

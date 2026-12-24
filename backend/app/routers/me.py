@@ -1,13 +1,33 @@
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
 from app.entitlements import requests_today, tokens_used_this_month
+from app.levels import Level
 from app.models import User
 from app.schemas import UsageOut
 
 router = APIRouter(prefix="/me", tags=["me"])
+
+
+class PreferencesIn(BaseModel):
+    level: Level | None = None  # null clears the default
+
+
+@router.get("/preferences")
+async def get_preferences(user: User = Depends(get_current_user)):
+    return {"level": user.level}
+
+
+@router.put("/preferences")
+async def set_preferences(body: PreferencesIn, user: User = Depends(get_current_user),
+                          session: AsyncSession = Depends(get_session)):
+    """Save the default study level used when a request does not name one."""
+    user.level = body.level
+    await session.commit()
+    return {"level": user.level}
 
 
 @router.get("/usage", response_model=UsageOut)

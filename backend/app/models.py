@@ -41,6 +41,7 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)  # JWT `sub`
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     plan_code: Mapped[str] = mapped_column(ForeignKey("plans.code"), default="free")
+    level: Mapped[str | None] = mapped_column(String(16), nullable=True)  # default study level
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     plan: Mapped[Plan] = relationship(lazy="joined")

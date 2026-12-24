@@ -14,6 +14,7 @@ from app.db import get_session
 from app.entitlements import ensure_feature, require_feature
 from app.flashcards.generate import CardGenerationFailed, NoContent, generate_deck
 from app.flashcards.scheduler import CardState, preview, schedule
+from app.levels import Level
 from app.llm.base import AllProvidersUnavailable
 from app.llm.router import LLMRouter
 from app.models import Card, Deck, Review, User
@@ -28,6 +29,7 @@ MAX_CARDS_PER_USER = 5000  # storage guard
 class DeckRequest(BaseModel):
     document_ids: list[str] | None = Field(default=None, max_length=20)
     n_cards: int = Field(default=10, ge=1, le=40)
+    level: Level | None = None
 
 
 class CardIn(BaseModel):
@@ -90,7 +92,8 @@ async def create_deck(req: DeckRequest, user: User = Depends(require_feature("fl
     """Generate a deck from the student's processed documents. Each card keeps its source quote."""
     await _check_card_cap(session, user, req.n_cards)
     try:
-        deck, cards = await generate_deck(session, user.id, llm, document_ids=req.document_ids, n_cards=req.n_cards)
+        deck, cards = await generate_deck(session, user.id, llm, document_ids=req.document_ids, n_cards=req.n_cards,
+                                       level=req.level or user.level)
     except NoContent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "No processed document content to build flashcards from. Upload a document and wait "
