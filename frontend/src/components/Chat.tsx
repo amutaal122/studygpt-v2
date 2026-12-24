@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowUp, Check, Copy, FileText, Loader2, Mic, MicOff, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, BookmarkPlus, Check, Copy, FileText, Loader2, Mic, MicOff, Paperclip, Plus, Square, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "./AppContext";
@@ -8,7 +9,8 @@ import { Markdown } from "./Markdown";
 import { SpeakButton } from "./SpeakButton";
 import { TodayPanel } from "./TodayPanel";
 import { btnIcon } from "./ui";
-import { api, ApiError, streamChat, streamGuide, type Level, type Source, type StoredMessage } from "@/lib/api";
+import { noteFromAnswer } from "@/lib/saveNote";
+import { api, ApiError, type Note, streamChat, streamGuide, type Level, type Source, type StoredMessage } from "@/lib/api";
 import { matchCommands, MODE_LABEL, slashQuery, type AnswerMode, type SlashCommand } from "@/lib/slash";
 import { isPending, useDocuments } from "@/lib/useDocuments";
 
@@ -364,7 +366,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
           <div className="flex-1 overflow-y-auto" aria-live="polite">
             <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-4">
               {loadingHistory && <Loader2 className="mx-auto size-5 animate-spin text-muted" />}
-              {messages.map((m, i) => <Bubble key={m.id} m={m} onPick={i === messages.length - 1 && !busy ? send : undefined} />)}
+              {messages.map((m, i) => <Bubble key={m.id} m={m} question={messages[i - 1]?.role === "user" ? messages[i - 1].content : undefined} onPick={i === messages.length - 1 && !busy ? send : undefined} />)}
               <div ref={bottomRef} />
             </div>
           </div>
@@ -375,7 +377,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   );
 }
 
-function Bubble({ m, onPick }: { m: Msg; onPick?: (q: string) => void }) {
+function Bubble({ m, question, onPick }: { m: Msg; question?: string; onPick?: (q: string) => void }) {
   if (m.role === "user") {
     return (
       <div className="flex justify-end">
@@ -389,7 +391,7 @@ function Bubble({ m, onPick }: { m: Msg; onPick?: (q: string) => void }) {
         {m.content ? <Markdown text={m.content} sources={m.sources} /> : m.streaming && !m.progress ? <span className="text-muted">Thinking</span> : null}
         {m.streaming && m.progress && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" />{m.progress}</p>}
       </div>
-      {!m.streaming && m.content && !m.error && <AnswerActions text={m.content} />}
+      {!m.streaming && m.content && !m.error && <AnswerActions text={m.content} question={question} sources={m.sources} />}
       {m.sources.length > 0 && (
         <ul className="flex flex-wrap gap-2 pt-1" aria-label="Sources">
           {m.sources.map((s) => (
@@ -426,8 +428,9 @@ function Bubble({ m, onPick }: { m: Msg; onPick?: (q: string) => void }) {
   );
 }
 
-function AnswerActions({ text }: { text: string }) {
+function AnswerActions({ text, question, sources }: { text: string; question?: string; sources: Source[] }) {
   const [copied, setCopied] = useState(false);
+  const [note, setNote] = useState<{ state: "idle" | "saving" | "saved" | "error"; id?: string }>({ state: "idle" });
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -435,12 +438,28 @@ function AnswerActions({ text }: { text: string }) {
       setTimeout(() => setCopied(false), 1500);
     } catch {}
   }
+  async function save() {
+    if (note.state === "saving" || note.state === "saved") return;
+    setNote({ state: "saving" });
+    try {
+      const n = await api<Note>("/notes", { method: "POST", body: JSON.stringify(noteFromAnswer(question, text, sources)) });
+      setNote({ state: "saved", id: n.id });
+    } catch {
+      setNote({ state: "error" });
+    }
+  }
+  const label = note.state === "saved" ? "Saved to notes" : "Save to notes";
   return (
-    <div className="flex gap-1 print:hidden">
+    <div className="flex flex-wrap items-center gap-1 print:hidden">
       <button onClick={copy} aria-label={copied ? "Copied" : "Copy answer"} title="Copy answer" className={btnIcon}>
         {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
       </button>
       <SpeakButton text={text} label="Read answer aloud" />
+      <button onClick={save} disabled={note.state === "saving"} aria-label={label} title={label} className={btnIcon}>
+        {note.state === "saving" ? <Loader2 className="size-4 animate-spin" /> : note.state === "saved" ? <Check className="size-4" /> : <BookmarkPlus className="size-4" />}
+      </button>
+      {note.state === "saved" && <Link href={`/notes/${note.id}`} className="px-1 text-xs text-muted underline hover:text-white pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">Open note</Link>}
+      {note.state === "error" && <span role="alert" className="px-1 text-xs text-red-300">Could not save. Try again.</span>}
     </div>
   );
 }
