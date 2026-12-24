@@ -138,6 +138,28 @@ The owner chose to use only free models (Groq, Gemini, OpenRouter `:free`, Cereb
 - Mitigations: multi-provider fallback chain; aggressive per-document caching; request queue with a clear "busy, retry shortly" state; optional small local open model (Llama or Qwen via Ollama or vLLM) for unlimited but lower-quality capacity; bring-your-own-key (BYO key) so power users spend their own quota.
 - Plan impact: premium tiers cannot promise much better models or large token pools. They sell higher per-user quotas, larger files and extra features (notes AI, exports, audio, shared workspaces), and the sum of per-user caps must stay under total free-provider capacity. Revisit a paid model once beta shows real usage and cost.
 
+## Update: EmbeddingGemma 2 vs BGE-M3 (embedding model choice)
+Source: https://huggingface.co/google/embeddinggemma-2 and the 300m model page (fetched 2026-12-22, secondary summary; re-check the pages before relying on any number).
+
+| | BGE-M3 (current default) | EmbeddingGemma 2 | EmbeddingGemma 300m |
+|---|---|---|---|
+| Size | ~568M, text | 740M total (270M text + vision 170M + audio 300M), multimodal | 300M, text |
+| Dim | 1024 | 768, Matryoshka 512/256/128 | 768, Matryoshka 512/256/128 |
+| Max tokens | 8192 | 8192 | 2048 |
+| Languages | 100+ incl. Urdu/Arabic (widely used) | "100+", Urdu/Arabic **not named**, no per-language scores | "100+", not named |
+| MTEB multilingual v2 | not re-measured here | 61.36 (768d), 60.41 (256d), 57.89 (128d) | 61.15 |
+| License / access | MIT | header says Apache-2.0 but the license link text points at a "gemma_4_license" URL; **gating unconfirmed** | Gemma license, gated |
+| Prefixes | none | asymmetric: `task: search result \| query: ` and `title: none \| text: ` | same |
+| Precision | any | bfloat16 or float32 only, **not float16** | same |
+
+Findings:
+- EmbeddingGemma 2's text-only multilingual score is barely above its predecessor (61.36 vs 61.15); the large gain is code retrieval (78.68 vs 68.76) and multimodality. For text study material, the case for it over BGE-M3 is not proven.
+- Urdu and Arabic are core to this product and neither EmbeddingGemma page claims them. Do not switch until the multilingual retrieval eval (`backend/evals`) shows it matches BGE-M3 on Urdu and Arabic queries.
+- Switching changes the vector column from 1024 to 768 (or a Matryoshka size), needing a migration and re-embedding. The code supports both models; only the database column fixes the dimension.
+- Matryoshka 256d keeps most of the quality (60.41 vs 61.36) at a third of the storage, relevant for the free tier's cost.
+- Unverified: whether loading the multimodal checkpoint through sentence-transformers also loads the vision and audio encoders (memory), the true license terms, and whether a Hugging Face token is required.
+- The retrieval eval set (15 queries) is a smoke test: a non-semantic hash baseline already scores R@1 0.73. Grow it (issue #12) before drawing conclusions from small differences.
+
 ## Decisions this research implies for PLAN.md
 1. **LLM layer (superseded by the free-only update above):** LiteLLM or custom router with per-task model mapping, fallback chain and circuit breakers across free providers only, no paid last resort for now. No single-provider dependency.
 2. **Caching:** generate summaries, flashcards and quizzes once per document (keyed by doc hash and settings) and share across users where permitted.

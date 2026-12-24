@@ -17,7 +17,8 @@ async def _run(document_id: str) -> None:
     s = get_settings()
     engine = create_async_engine(s.database_url, pool_pre_ping=True)  # fresh engine: new event loop per task
     try:
-        embedder = get_embedder(s.embedder_backend, s.embedder_model, s.embedding_dim)
+        embedder = get_embedder(s.embedder_backend, s.embedder_model, s.embedding_dim,
+                                s.embedder_truncate_dim, s.embedder_max_seq_length)
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
             await ingest_document(session, document_id, embedder, max_chars=s.chunk_max_chars)
     finally:

@@ -38,7 +38,7 @@ async def test_pgvector_cosine_search_ranks_relevant_chunk_first(pg_sessionmaker
         # tiny max_chars so each paragraph becomes its own chunk
         await ingest_document(s, "d1", emb, max_chars=90)
 
-    qvec = emb.embed(["how does photosynthesis use sunlight"])[0]
+    qvec = emb.embed_query("how does photosynthesis use sunlight")
     async with pg_sessionmaker() as s:
         rows = (await s.execute(
             select(Chunk.text, Chunk.embedding.cosine_distance(qvec).label("d"))

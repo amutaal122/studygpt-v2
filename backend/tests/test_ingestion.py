@@ -1,4 +1,4 @@
-import pymupdf as fitz
+﻿import pymupdf as fitz
 from docx import Document as DocxDocument
 from pptx import Presentation
 from sqlalchemy import select
@@ -29,9 +29,21 @@ def test_chunker_merges_small_paragraphs_under_same_heading_and_splits_big():
 
 def test_hash_embedder_is_deterministic_and_normalized():
     e = HashEmbedder(64)
-    a, b = e.embed(["photosynthesis in plants"]), e.embed(["photosynthesis in plants"])
+    a, b = e.embed_documents(["photosynthesis in plants"]), e.embed_documents(["photosynthesis in plants"])
     assert a == b
     assert abs(sum(v * v for v in a[0]) - 1.0) < 1e-6
+
+
+def test_get_embedder_rejects_dimension_mismatch_and_unknown_backend(monkeypatch):
+    import app.ingestion.embedder as m
+
+    monkeypatch.setattr(m, "_cached", None)
+    monkeypatch.setattr(m, "HashEmbedder", lambda dim: type("E", (), {"dim": 8})())
+    with pytest.raises(ValueError, match="dimension"):
+        m.get_embedder("hash", "x", 1024)
+    monkeypatch.setattr(m, "_cached", None)
+    with pytest.raises(ValueError, match="Unknown"):
+        m.get_embedder("nope", "x", 1024)
 
 
 def test_parse_txt_pdf_docx_pptx(tmp_path):
