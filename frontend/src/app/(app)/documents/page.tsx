@@ -2,14 +2,39 @@
 
 import { FileText, Loader2, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
+import { filterBySubject, subjectsOf, UNSORTED } from "@/lib/subjects";
 import { isPending, useDocuments } from "@/lib/useDocuments";
+import type { Doc } from "@/lib/api";
 
 const fmt = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
+/** The subject box on a document: saves when the student leaves it or presses Enter, and only if it changed. */
+function SubjectInput({ doc, options, onSave }: { doc: Doc; options: string; onSave: (id: string, subject: string) => Promise<boolean> }) {
+  const [text, setText] = useState(doc.subject ?? "");
+  const [seen, setSeen] = useState(doc.subject);
+  if (doc.subject !== seen) { setSeen(doc.subject); setText(doc.subject ?? ""); } // follow the saved value
+  async function commit() {
+    const next = text.replace(/\s+/g, " ").trim();
+    if (next === (doc.subject ?? "")) { setText(next); return; }
+    if (!(await onSave(doc.id, next))) setText(doc.subject ?? ""); // refused: put the old value back
+  }
+  return (
+    <input value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} maxLength={40} list={options} placeholder="Subject"
+      aria-label={`Subject for ${doc.filename}`} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      className="mt-1 w-40 max-w-full rounded-lg border border-line bg-transparent px-2 py-1 text-xs outline-none focus:border-white/40 pointer-coarse:min-h-11 pointer-coarse:w-48" />
+  );
+}
+
 export default function DocumentsPage() {
-  const { docs, loaded, uploading, error, upload, remove } = useDocuments();
+  const { docs, loaded, uploading, error, upload, remove, setSubject } = useDocuments();
+  const [filter, setFilter] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const subjects = subjectsOf(docs);
+  const unsorted = docs.filter((d) => !d.subject).length;
+  // A filter whose subject no longer exists (renamed or cleared) falls back to showing everything.
+  const active = filter === null || filter === UNSORTED && unsorted > 0 || subjects.some((s) => s.name === filter) ? filter : null;
+  const shown = filterBySubject(docs, active);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-16">
@@ -30,13 +55,25 @@ export default function DocumentsPage() {
           No documents yet. Upload a PDF, DOCX, PPTX or TXT file and ask questions about it in chat.
         </p>
       ) : (
+        <>
+        <datalist id="subject-options">{subjects.map((s) => <option key={s.name} value={s.name} />)}</datalist>
+        {(subjects.length > 0) && (
+          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by subject">
+            {[{ key: null, label: `All (${docs.length})` }, ...subjects.map((s) => ({ key: s.name, label: `${s.name} (${s.total})` })),
+              ...(unsorted > 0 ? [{ key: UNSORTED, label: `No subject (${unsorted})` }] : [])].map((c) => (
+              <button key={c.key ?? "all"} aria-pressed={active === c.key} onClick={() => setFilter(c.key)}
+                className={`rounded-full border px-3 py-1 text-sm transition hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:px-4 ${active === c.key ? "border-white bg-white/10" : "border-line"}`}>{c.label}</button>
+            ))}
+          </div>
+        )}
         <ul className="divide-y divide-line rounded-2xl border border-line">
-          {docs.map((d) => (
+          {shown.map((d) => (
             <li key={d.id} className="flex items-center gap-3 px-4 py-3">
               <FileText className="size-5 shrink-0 text-muted" />
               <div className="min-w-0 flex-1">
                 <p className="truncate">{d.filename}</p>
                 <p className="text-xs text-muted">{fmt(d.size_bytes)}</p>
+                <SubjectInput doc={d} options="subject-options" onSave={setSubject} />
               </div>
               {isPending(d) ? (
                 <span className="flex items-center gap-1.5 text-sm text-muted"><Loader2 className="size-3.5 animate-spin" /> Processing</span>
@@ -61,6 +98,7 @@ export default function DocumentsPage() {
             </li>
           ))}
         </ul>
+        </>
       )}
     </div>
   );

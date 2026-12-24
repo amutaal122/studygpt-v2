@@ -19,6 +19,7 @@ export type Doc = {
   size_bytes: number;
   status: string;
   error: string | null;
+  subject: string | null;
   created_at: string;
 };
 export type Usage = {

@@ -1,5 +1,6 @@
 "use client";
 
+import { sameIds, subjectsOf } from "@/lib/subjects";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { ApiError, type Level } from "@/lib/api";
@@ -60,7 +61,7 @@ export function Field({ label, children }: { label: string; children: React.Reac
 
 export function Select<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value as T)} className={`${field} w-full`}>
+    <select value={value} onChange={(e) => onChange(e.target.value as T)} className={`${field} w-full pointer-coarse:min-h-11`}>
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   );
@@ -85,9 +86,23 @@ export function DocPicker({ value, onChange }: { value: string[]; onChange: (ids
       </p>
     );
   }
+  const subjects = subjectsOf(ready);
   return (
     <fieldset className="space-y-1">
       <legend className="mb-1 text-sm text-muted">Use</legend>
+      {subjects.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2" role="group" aria-label="Pick a whole subject">
+          {subjects.filter((s) => s.ids.length > 0).map((s) => {
+            const on = sameIds(value, s.ids);
+            return (
+              <button key={s.name} type="button" aria-pressed={on} onClick={() => onChange(on ? [] : s.ids)}
+                className={`rounded-full border px-3 py-1 text-xs transition hover:bg-white/10 pointer-coarse:min-h-11 pointer-coarse:px-4 ${on ? "border-white bg-white/10" : "border-line"}`}>
+                {s.name} ({s.ids.length})
+              </button>
+            );
+          })}
+        </div>
+      )}
       <label className={choice}>
         <input type="radio" name="docscope" className={tick} checked={value.length === 0} onChange={() => onChange([])} /> All my documents
       </label>
