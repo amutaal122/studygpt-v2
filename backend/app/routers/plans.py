@@ -58,7 +58,7 @@ def _out(p: StudyPlan, full: bool = True) -> dict:
     out = {"id": p.id, "title": p.title, "exam_date": p.exam_date.isoformat(), "days_left": (p.exam_date - today).days,
            "minutes_per_day": p.minutes_per_day, "progress": _progress(p), "created_at": p.created_at}
     if full:
-        out.update({"topics": p.topics, "document_ids": p.document_ids, "days": p.days, "today": today.isoformat()})
+        out.update({"topics": p.topics, "document_ids": list(p.document_ids), "days": p.days, "today": today.isoformat()})
     return out
 
 

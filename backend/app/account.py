@@ -29,7 +29,10 @@ def _value(v):
 
 
 def row(obj) -> dict:
-    return {c.key: _value(getattr(obj, c.key)) for c in obj.__table__.columns if c.key not in _SKIP}
+    out = {c.key: _value(getattr(obj, c.key)) for c in obj.__table__.columns if c.key not in _SKIP}
+    if hasattr(obj, "document_ids"):  # summaries, quizzes, decks and plans list the documents they came from
+        out["document_ids"] = list(obj.document_ids)
+    return out
 
 
 async def _all(session: AsyncSession, model, *where, order=None) -> list[dict]:

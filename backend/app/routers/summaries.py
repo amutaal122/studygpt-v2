@@ -31,7 +31,7 @@ class SummaryRequest(BaseModel):
 def _out(s: Summary, cached: bool | None = None) -> dict:
     out = {"id": s.id, "title": s.title, "kind": s.kind, "content": s.content, "sources": s.sources,
            "coverage": {"sections_used": s.sections_used, "sections_total": s.sections_total},
-           "document_ids": s.document_ids, "created_at": s.created_at}
+           "document_ids": list(s.document_ids), "created_at": s.created_at}
     if cached is not None:
         out["cached"] = cached
     return out

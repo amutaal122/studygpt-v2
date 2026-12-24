@@ -6,6 +6,7 @@ import anyio
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
@@ -43,6 +44,7 @@ async def upload_document(
     settings: Settings = Depends(get_settings),
     enqueue=Depends(get_enqueuer),
 ):
+    uid = user.id  # read now: a rollback below expires the loaded objects
     filename = _clean_filename(file.filename or "upload")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in settings.allowed_extensions:
@@ -76,7 +78,16 @@ async def upload_document(
     doc = Document(user_id=user.id, filename=filename, extension=ext, size_bytes=len(data),
                    sha256=digest, storage_path="")
     session.add(doc)
-    await session.flush()  # assigns id
+    try:
+        await session.flush()  # assigns id
+    except IntegrityError:
+        # The same file arrived twice at once and the other request stored it first: this is the idempotent case.
+        await session.rollback()
+        existing = (await session.execute(
+            select(Document).where(Document.user_id == uid, Document.sha256 == digest))).scalar_one_or_none()
+        if existing is None:
+            raise
+        return existing
 
     dest = Path(settings.upload_dir) / user.id / f"{doc.id}.{ext}"
     await anyio.to_thread.run_sync(lambda: (dest.parent.mkdir(parents=True, exist_ok=True), dest.write_bytes(bytes(data))))

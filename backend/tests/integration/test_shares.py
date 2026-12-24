@@ -1,13 +1,16 @@
 from sqlalchemy import select
 
 from app.main import app
-from app.models import Card, Deck, Note, ShareLink, Summary, User
+from app.models import Card, Deck, Document, Note, ShareLink, Summary, User
 from tests.integration.test_chat import hdr, make_client
 
 
 async def _seed(maker):
     async with maker() as s:
         s.add(User(id="alice", email="alice@private.test", plan_code="free"))
+        await s.flush()
+        s.add(Document(id="doc-secret", user_id="alice", filename="cells.txt", extension="txt", size_bytes=1, sha256="s" * 64,
+                       storage_path="", status="ready"))
         await s.flush()
         note = Note(user_id="alice", title="Cell notes", content="# Cells\n\nATP is made in mitochondria.")
         summ = Summary(user_id="alice", title="Summary: cells.txt", kind="brief", fingerprint="f",
