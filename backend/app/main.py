@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.db import get_sessionmaker
-from app.routers import chat, documents, flashcards, focus, global_search, guides, keys, me, notes, plans, progress, quizzes, search, summaries
+from app.routers import chat, documents, flashcards, focus, global_search, guides, keys, me, notes, plans, progress, quizzes, search, shares, summaries
 from app.seed import seed_plans
 
 
@@ -33,6 +33,7 @@ app.include_router(plans.router)
 app.include_router(focus.router)
 app.include_router(global_search.router)
 app.include_router(keys.router)
+app.include_router(shares.router)
 
 
 @app.get("/health")

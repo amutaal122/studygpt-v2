@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { MindMap } from "@/components/MindMap";
+import { ShareButton } from "@/components/ShareButton";
 import { parseMindMap } from "@/lib/mindmap";
 import { btnGhost, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import { api, type Summary } from "@/lib/api";
@@ -52,6 +53,7 @@ export default function SummaryPage() {
     <Page title={s?.title ?? "Summary"} action={
       s && (
         <div className="flex gap-2">
+          <ShareButton kind="summary" itemId={id} />
           <button onClick={copy} className={btnGhost}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? "Copied" : "Copy"}</button>
           <button onClick={remove} aria-label="Delete summary" className={btnGhost}><Trash2 className="size-4" /></button>
         </div>

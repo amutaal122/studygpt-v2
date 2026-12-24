@@ -32,6 +32,11 @@ export type Usage = {
   features: string[];
   own_keys: string[];
 };
+export type ShareKind = "summary" | "note" | "deck";
+export type PublicItem =
+  | { kind: "summary"; title: string; summary_kind: SummaryKind; content: string; sources: { n: number; filename: string; page: number | null }[]; updated_at: string }
+  | { kind: "note"; title: string; content: string; updated_at: string }
+  | { kind: "deck"; title: string; cards: { front: string; back: string; topic: string }[]; updated_at: string };
 export type KeyProvider = "groq" | "gemini" | "openrouter";
 export type StoredKey = { provider: KeyProvider; hint: string; usable: boolean };
 export type KeysOut = { enabled: boolean; keys: StoredKey[] };
