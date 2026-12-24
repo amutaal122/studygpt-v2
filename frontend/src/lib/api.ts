@@ -67,6 +67,13 @@ export type QuizSubmitResult = {
   by_topic: { topic: string; correct: number; total: number; accuracy: number }[];
   weak_topics: string[];
 };
+export type Progress = {
+  streak: { current_days: number; longest_days: number; studied_today: boolean };
+  activity: { date: string; reviews: number; quizzes: number; questions: number }[];
+  flashcards: FlashStats;
+  quizzes: { attempts_30d: number; average_percent_30d: number | null; weak_topics: WeakTopic[] };
+  documents_ready: number;
+};
 export type WeakTopic = { topic: string; correct: number; total: number; accuracy: number; weak: boolean };
 
 export type DeckListItem = { id: string; title: string; created_at: string; cards: number; due: number };
