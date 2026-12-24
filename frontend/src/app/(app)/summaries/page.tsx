@@ -12,9 +12,10 @@ const KINDS: { value: SummaryKind; label: string }[] = [
   { value: "brief", label: "Brief: the key ideas in a few bullets" },
   { value: "detailed", label: "Detailed: sections that follow your material" },
   { value: "study_guide", label: "Study guide: concepts, terms, facts, self-check questions" },
+  { value: "mind_map", label: "Mind map: a branching overview you can fold" },
   { value: "past_paper", label: "Past papers: which questions and topics keep coming up" },
 ];
-const KIND_LABEL: Record<SummaryKind, string> = { brief: "Brief", detailed: "Detailed", study_guide: "Study guide", guide: "Deep guide", past_paper: "Past papers" };
+const KIND_LABEL: Record<SummaryKind, string> = { brief: "Brief", detailed: "Detailed", study_guide: "Study guide", guide: "Deep guide", past_paper: "Past papers", mind_map: "Mind map" };
 
 export default function SummariesPage() {
   const router = useRouter();

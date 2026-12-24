@@ -29,6 +29,10 @@ KINDS = {
     "study_guide": ("A study guide in markdown with these '##' sections: Key concepts (bullets), Key terms "
                     "(term: definition), Things to remember (facts, formulas, dates), and Self-check questions "
                     "(5 short questions, no answers).", 2600),
+    "mind_map": ("A mind map written as a nested markdown bullet list, indented with two spaces per level: ONE "
+                 "top-level bullet naming the whole subject, then 4-8 main branches under it, each with 2-5 "
+                 "sub-points, and at most 4 levels in total. Every bullet is a short phrase of at most 8 words, "
+                 "not a sentence, and ends with its source marker. No text outside the list.", 1800),
 }
 
 SYSTEM = """\
