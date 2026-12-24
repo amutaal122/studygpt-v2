@@ -60,7 +60,7 @@ export default function DeckPage() {
         {due > 0 && <Link href={`/flashcards/${id}/study`} className={btnPrimary}>Study {due} due</Link>}
       </div>
     ) : undefined}>
-      <Link href="/flashcards" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white"><ArrowLeft className="size-4" /> All decks</Link>
+      <Link href="/flashcards" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white pointer-coarse:min-h-11"><ArrowLeft className="size-4" /> All decks</Link>
       {error && <ErrorBox>{error}</ErrorBox>}
       {!deck && !error && <Spinner />}
       {deck && (

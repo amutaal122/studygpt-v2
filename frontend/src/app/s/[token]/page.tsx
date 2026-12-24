@@ -59,7 +59,7 @@ export default function SharedPage() {
     <div className="h-full overflow-y-auto">
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-          <Link href="/" className="font-semibold tracking-tight">StudyGPT</Link>
+          <Link href="/" className="inline-flex min-h-11 items-center font-semibold tracking-tight">StudyGPT</Link>
           {item && (
             <button onClick={saveCopy} disabled={saving} className={btnPrimary}>
               {saving ? <Loader2 className="size-4 animate-spin" /> : <BookmarkPlus className="size-4" />}

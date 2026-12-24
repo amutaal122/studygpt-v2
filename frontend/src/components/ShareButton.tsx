@@ -67,11 +67,13 @@ export function ShareButton({ kind, itemId }: { kind: ShareKind; itemId: string 
 
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" className={btnGhost}>
-        <Share2 className="size-4" /> Share
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" aria-label="Share" className={btnGhost}>
+        <Share2 className="size-4" /><span className="hidden sm:inline">Share</span>
       </button>
       {open && (
-        <div role="dialog" aria-label="Share" className="absolute right-0 z-20 mt-2 w-80 rounded-2xl border border-line bg-surface p-4 text-sm shadow-xl">
+        // Phones: a sheet along the bottom of the screen. Larger screens: a popover under the button.
+        <div role="dialog" aria-label="Share"
+          className="fixed inset-x-0 bottom-0 z-40 rounded-t-2xl border border-line bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:mt-2 sm:w-80 sm:rounded-2xl sm:pb-4">
           {token === undefined && !error ? <Loader2 className="mx-auto size-4 animate-spin text-muted" /> : token ? (
             <>
               <p className="mb-2 text-muted">Anyone with this link can view it and save a copy. They cannot edit yours.</p>

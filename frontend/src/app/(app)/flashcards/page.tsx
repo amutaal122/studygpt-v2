@@ -4,19 +4,18 @@ import { Layers, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useApp } from "@/components/AppContext";
-import { btnGhost, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner } from "@/components/ui";
+import { useBackgroundJob } from "@/components/AppContext";
+import { BackgroundHint, btnGhost, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner } from "@/components/ui";
 import { api, type DeckListItem, type FlashStats, type Level } from "@/lib/api";
 
 export default function FlashcardsPage() {
   const router = useRouter();
-  const { refreshUsage } = useApp();
+  const { busy, run } = useBackgroundJob();
   const [decks, setDecks] = useState<DeckListItem[] | null>(null);
   const [stats, setStats] = useState<FlashStats | null>(null);
   const [docs, setDocs] = useState<string[]>([]);
   const [n, setN] = useState(10);
   const [level, setLevel] = useState<Level | "">("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -26,21 +25,19 @@ export default function FlashcardsPage() {
     return () => { alive = false; };
   }, []);
 
-  async function create(e: React.FormEvent) {
+  function create(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
-    try {
-      const d = await api<{ id: string }>("/flashcards/decks", {
+    run({
+      label: `${n} flashcards`,
+      work: () => api<{ id: string }>("/flashcards/decks", {
         method: "POST",
         body: JSON.stringify({ n_cards: n, document_ids: docs.length ? docs : null, level: level || null }),
-      });
-      refreshUsage();
-      router.push(`/flashcards/${d.id}`);
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
+      }),
+      href: (d) => `/flashcards/${d.id}`,
+      onDone: (d) => router.push(`/flashcards/${d.id}`),
+      onError: setError,
+    });
   }
 
   return (
@@ -68,6 +65,7 @@ export default function FlashcardsPage() {
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
           {busy ? "Making cards…" : "Make flashcards"}
         </button>
+        {busy && <p className="text-xs text-muted"><BackgroundHint /></p>}
       </form>
 
       <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted">Your decks</h2>

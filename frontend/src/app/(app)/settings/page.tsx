@@ -3,7 +3,7 @@
 import { Check, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppContext";
-import { btnGhost, btnPrimary, card, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
+import { btnGhost, btnIcon, btnPrimary, card, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import { api, type KeyProvider, type KeysOut, type StoredKey } from "@/lib/api";
 
 const PROVIDERS: { id: KeyProvider; name: string; where: string; url: string }[] = [
@@ -55,7 +55,7 @@ function ProviderRow({ p, stored, onChange }: { p: (typeof PROVIDERS)[number]; s
         {stored && (
           <span className="flex items-center gap-2 text-xs text-muted">
             {stored.usable ? <>Saved: ••••{stored.hint}</> : <span className="text-amber-300">Saved key can no longer be read. Enter it again.</span>}
-            <button onClick={remove} aria-label={`Remove ${p.name} key`} className="rounded-lg p-1.5 hover:bg-white/10 hover:text-white"><Trash2 className="size-4" /></button>
+            <button onClick={remove} aria-label={`Remove ${p.name} key`} className={btnIcon}><Trash2 className="size-4" /></button>
           </span>
         )}
       </div>

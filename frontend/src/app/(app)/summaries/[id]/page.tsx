@@ -54,17 +54,17 @@ export default function SummaryPage() {
   return (
     <Page title={s?.title ?? "Summary"} action={
       s && (
-        <div className="flex gap-2 print:hidden">
+        <div className="flex flex-wrap gap-2 print:hidden" role="toolbar" aria-label="Summary actions">
           <SpeakButton text={s.content} className={btnGhost} label="Listen" />
           <button onClick={() => downloadText(fileName(s.title, "md"), `# ${s.title}\n\n${s.content}\n`)} aria-label="Download as Markdown" title="Download (.md)" className={btnGhost}><Download className="size-4" /></button>
           <button onClick={() => window.print()} aria-label="Print or save as PDF" title="Print / save as PDF" className={btnGhost}><Printer className="size-4" /></button>
           <ShareButton kind="summary" itemId={id} />
-          <button onClick={copy} className={btnGhost}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? "Copied" : "Copy"}</button>
+          <button onClick={copy} aria-label={copied ? "Copied" : "Copy"} className={btnGhost}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}<span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span></button>
           <button onClick={remove} aria-label="Delete summary" className={btnGhost}><Trash2 className="size-4" /></button>
         </div>
       )
     }>
-      <Link href="/summaries" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white"><ArrowLeft className="size-4" /> All summaries</Link>
+      <Link href="/summaries" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white pointer-coarse:min-h-11"><ArrowLeft className="size-4" /> All summaries</Link>
       {error && <ErrorBox>{error}</ErrorBox>}
       {!s && !error && <Spinner />}
       {s && (
@@ -78,7 +78,7 @@ export default function SummaryPage() {
           {s.kind === "mind_map" && mapNodes.length > 0 && (
             <>
               <MindMap nodes={mapNodes} sources={s.sources} />
-              <button onClick={() => setOutline((o) => !o)} aria-pressed={outline} className="mt-3 text-sm text-muted underline hover:text-white">
+              <button onClick={() => setOutline((o) => !o)} aria-pressed={outline} className="mt-3 text-sm text-muted underline hover:text-white pointer-coarse:min-h-11">
                 {outline ? "Hide outline" : "Show as outline"}
               </button>
             </>

@@ -13,8 +13,8 @@ export function Page({ title, action, children, wide }: { title: string; action?
   return (
     <div className="h-full overflow-y-auto">
       <div className={`mx-auto w-full px-4 py-16 ${wide ? "max-w-4xl" : "max-w-3xl"}`}>
-        <div className="mb-6 flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-medium">{title}</h1>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <h1 dir="auto" className="min-w-0 break-words text-2xl font-medium">{title}</h1>
           {action}
         </div>
         {children}
@@ -31,12 +31,23 @@ export function Spinner() {
   return <Loader2 className="mx-auto size-5 animate-spin text-muted" role="status" aria-label="Loading" />;
 }
 
+// pointer-coarse: phones and tablets get 44px tap targets; mouse users keep the compact size.
 export const btnPrimary =
-  "inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-medium text-black transition hover:bg-white/90 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-medium text-black transition hover:bg-white/90 disabled:opacity-50 pointer-coarse:min-h-11";
 export const btnGhost =
-  "inline-flex items-center justify-center gap-2 rounded-full border border-line px-4 py-2 text-sm transition hover:bg-white/10 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-full border border-line px-4 py-2 text-sm transition hover:bg-white/10 disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+/** A small icon-only button (copy, listen, delete in a row). */
+export const btnIcon =
+  "inline-flex items-center justify-center rounded-lg p-1.5 text-muted hover:bg-white/10 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+
+export function BackgroundHint() {
+  return <span role="status">Working on it. You can keep studying or open another page: it finishes in the background and shows up at the top.</span>;
+}
 export const card = "rounded-2xl border border-line bg-surface/40 p-5";
 const field = "rounded-xl border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-white/40";
+/** A checkbox or radio row: the whole label is the tap target, taller on touch screens. */
+export const choice = "flex cursor-pointer items-center gap-2 text-sm pointer-coarse:min-h-11";
+export const tick = "shrink-0 pointer-coarse:size-5";
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -77,12 +88,12 @@ export function DocPicker({ value, onChange }: { value: string[]; onChange: (ids
   return (
     <fieldset className="space-y-1">
       <legend className="mb-1 text-sm text-muted">Use</legend>
-      <label className="flex cursor-pointer items-center gap-2 text-sm">
-        <input type="radio" name="docscope" checked={value.length === 0} onChange={() => onChange([])} /> All my documents
+      <label className={choice}>
+        <input type="radio" name="docscope" className={tick} checked={value.length === 0} onChange={() => onChange([])} /> All my documents
       </label>
       {ready.map((d) => (
-        <label key={d.id} className="flex cursor-pointer items-center gap-2 text-sm">
-          <input type="checkbox" checked={value.includes(d.id)} onChange={(e) => onChange(e.target.checked ? [...value, d.id] : value.filter((x) => x !== d.id))} />
+        <label key={d.id} className={choice}>
+          <input type="checkbox" className={tick} checked={value.includes(d.id)} onChange={(e) => onChange(e.target.checked ? [...value, d.id] : value.filter((x) => x !== d.id))} />
           <span className="truncate">{d.filename}</span>
         </label>
       ))}

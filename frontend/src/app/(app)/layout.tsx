@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppProvider } from "@/components/AppContext";
 import { Sidebar } from "@/components/Sidebar";
+import { TaskTray } from "@/components/TaskTray";
 import { useAuth } from "@/lib/auth";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -43,6 +44,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <PanelLeft className="size-5" />
             </button>
           )}
+          <TaskTray />
           {children}
         </main>
       </div>

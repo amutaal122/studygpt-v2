@@ -19,7 +19,7 @@ export const viewport: Viewport = { themeColor: "#000000", colorScheme: "dark" }
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="h-full">
+      <body className="h-dvh">
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>

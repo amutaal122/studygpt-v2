@@ -4,8 +4,8 @@ import { CalendarCheck, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useApp } from "@/components/AppContext";
-import { btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, Page, Spinner, when } from "@/components/ui";
+import { useBackgroundJob } from "@/components/AppContext";
+import { BackgroundHint, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, Page, Spinner, when } from "@/components/ui";
 import { api, type Plan, type PlanItem } from "@/lib/api";
 
 const input = "w-full rounded-xl border border-line bg-transparent px-3 py-2 text-sm outline-none focus:border-white/40";
@@ -14,14 +14,13 @@ const isoDate = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6000
 
 export default function PlansPage() {
   const router = useRouter();
-  const { refreshUsage } = useApp();
+  const { busy, run } = useBackgroundJob();
   const [items, setItems] = useState<PlanItem[] | null>(null);
   const [title, setTitle] = useState("");
   const [exam, setExam] = useState("");
   const [minutes, setMinutes] = useState(60);
   const [topics, setTopics] = useState("");
   const [docs, setDocs] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tomorrow] = useState(() => isoDate(new Date(Date.now() + 86400000)));
 
@@ -31,25 +30,23 @@ export default function PlansPage() {
     return () => { alive = false; };
   }, []);
 
-  async function create(e: React.FormEvent) {
+  function create(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
     const list = topics.split("\n").map((t) => t.trim()).filter(Boolean);
-    try {
-      const p = await api<Plan>("/plans", {
+    run({
+      label: title.trim() ? `Plan: ${title.trim()}` : "Study plan",
+      work: () => api<Plan>("/plans", {
         method: "POST",
         body: JSON.stringify({
           title: title || undefined, exam_date: exam, minutes_per_day: minutes,
           topics: list.length ? list : null, document_ids: docs.length ? docs : null,
         }),
-      });
-      refreshUsage();
-      router.push(`/plans/${p.id}`);
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
+      }),
+      href: (p) => `/plans/${p.id}`,
+      onDone: (p) => router.push(`/plans/${p.id}`),
+      onError: setError,
+    });
   }
 
   return (
@@ -69,6 +66,7 @@ export default function PlansPage() {
           {busy ? <Loader2 className="size-4 animate-spin" /> : <CalendarCheck className="size-4" />}
           {busy ? "Planning…" : "Make my plan"}
         </button>
+        {busy && <p className="text-xs text-muted"><BackgroundHint /></p>}
       </form>
 
       <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted">Your plans</h2>

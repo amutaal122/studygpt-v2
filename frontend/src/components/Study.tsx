@@ -65,7 +65,7 @@ export function Study({ deckId }: { deckId?: string }) {
 
   return (
     <Page title="Study">
-      <Link href={back} className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white"><ArrowLeft className="size-4" /> Back</Link>
+      <Link href={back} className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white pointer-coarse:min-h-11"><ArrowLeft className="size-4" /> Back</Link>
       {error && <ErrorBox>{error}</ErrorBox>}
       {queue === null ? <Spinner /> : !current ? (
         <div className="rounded-2xl border border-line p-10 text-center">
