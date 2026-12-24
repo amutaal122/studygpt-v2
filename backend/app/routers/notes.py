@@ -1,0 +1,118 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user
+from app.db import get_session
+from app.entitlements import record_usage, require_feature
+from app.llm.base import AllProvidersUnavailable, ProviderError
+from app.llm.complete import complete
+from app.llm.router import LLMRouter
+from app.models import Note, User
+from app.notes.assist import Action, build_messages
+from app.routers.chat import get_llm_router
+
+router = APIRouter(prefix="/notes", tags=["notes"])
+
+MAX_NOTES = 500
+MAX_CONTENT = 100_000
+
+
+def _title(v: str) -> str:
+    v = " ".join(v.split())[:200]
+    return v or "Untitled"
+
+
+class NoteCreate(BaseModel):
+    title: str = Field(default="Untitled", max_length=400)
+    content: str = Field(default="", max_length=MAX_CONTENT)
+
+    _t = field_validator("title")(lambda cls, v: _title(v))
+
+
+class NotePatch(BaseModel):
+    title: str | None = Field(default=None, max_length=400)
+    content: str | None = Field(default=None, max_length=MAX_CONTENT)
+
+    @field_validator("title")
+    @classmethod
+    def _t(cls, v):
+        return None if v is None else _title(v)
+
+
+class AssistRequest(BaseModel):
+    action: Action
+    text: str = Field(min_length=1, max_length=4000)
+    instruction: str | None = Field(default=None, max_length=200)
+
+
+def _out(n: Note, full: bool = True) -> dict:
+    out = {"id": n.id, "title": n.title, "updated_at": n.updated_at, "created_at": n.created_at}
+    out.update({"content": n.content} if full else {"preview": " ".join(n.content.split())[:120]})
+    return out
+
+
+async def _own(session: AsyncSession, user: User, note_id: str) -> Note:
+    n = await session.get(Note, note_id)
+    if n is None or n.user_id != user.id:  # same 404 for missing and foreign
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Note not found")
+    return n
+
+
+@router.get("")
+async def list_notes(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    rows = await session.execute(select(Note).where(Note.user_id == user.id).order_by(Note.updated_at.desc()).limit(MAX_NOTES))
+    return [_out(n, full=False) for n in rows.scalars().all()]
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_note(req: NoteCreate, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    if (await session.scalar(select(func.count(Note.id)).where(Note.user_id == user.id))) >= MAX_NOTES:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"You can keep up to {MAX_NOTES} notes. Delete some to add more.")
+    n = Note(user_id=user.id, title=req.title, content=req.content)
+    session.add(n)
+    await session.commit()
+    await session.refresh(n)
+    return _out(n)
+
+
+@router.get("/{note_id}")
+async def get_note(note_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    return _out(await _own(session, user, note_id))
+
+
+@router.patch("/{note_id}")
+async def update_note(note_id: str, req: NotePatch, user: User = Depends(get_current_user),
+                      session: AsyncSession = Depends(get_session)):
+    n = await _own(session, user, note_id)
+    if req.title is not None:
+        n.title = req.title
+    if req.content is not None:
+        n.content = req.content
+    await session.commit()
+    await session.refresh(n)
+    return _out(n)
+
+
+@router.delete("/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_note(note_id: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    await session.delete(await _own(session, user, note_id))
+    await session.commit()
+
+
+@router.post("/{note_id}/assist")
+async def assist(note_id: str, req: AssistRequest, user: User = Depends(require_feature("chat")),
+                 session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+    """Suggest new text for a selection of the note. Nothing is saved: the student accepts or dismisses it."""
+    await _own(session, user, note_id)
+    try:
+        c = await complete(llm, build_messages(req.action, req.text, req.instruction, user.level),
+                           max_tokens=1400, temperature=0.3)
+    except (AllProvidersUnavailable, ProviderError):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The AI service is busy. Please try again in a minute.")
+    await record_usage(session, user.id, "notes", c.model, c.usage.tokens_in, c.usage.tokens_out)
+    text = c.text.strip()
+    if not text:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The AI returned nothing. Please try again.")
+    return {"action": req.action, "text": text}
