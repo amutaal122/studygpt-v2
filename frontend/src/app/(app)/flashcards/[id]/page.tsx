@@ -4,6 +4,7 @@ import { ArrowLeft, Download, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ShareButton } from "@/components/ShareButton";
 import { btnGhost, btnPrimary, card, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import { api, download, type Card, type DeckDetail } from "@/lib/api";
 
@@ -53,7 +54,12 @@ export default function DeckPage() {
   const due = deck?.cards.filter((c) => new Date(c.due_at) <= new Date()).length ?? 0;
 
   return (
-    <Page title={deck?.title ?? "Deck"} action={deck && due > 0 ? <Link href={`/flashcards/${id}/study`} className={btnPrimary}>Study {due} due</Link> : undefined}>
+    <Page title={deck?.title ?? "Deck"} action={deck ? (
+      <div className="flex gap-2">
+        <ShareButton kind="deck" itemId={id} />
+        {due > 0 && <Link href={`/flashcards/${id}/study`} className={btnPrimary}>Study {due} due</Link>}
+      </div>
+    ) : undefined}>
       <Link href="/flashcards" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white"><ArrowLeft className="size-4" /> All decks</Link>
       {error && <ErrorBox>{error}</ErrorBox>}
       {!deck && !error && <Spinner />}

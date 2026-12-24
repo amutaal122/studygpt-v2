@@ -3,6 +3,7 @@
 import { Loader2, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { takeAfterLogin } from "@/lib/afterLogin";
 import { useAuth } from "@/lib/auth";
 import { authConfigured, supabase } from "@/lib/supabase";
 
@@ -28,7 +29,7 @@ export default function LoginPage() {
   const codeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!loading && session) router.replace("/");
+    if (!loading && session) router.replace(takeAfterLogin());
   }, [loading, session, router]);
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export default function LoginPage() {
     const { error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
     setBusy(false);
     if (error) return setError(friendly(error.message));
-    router.replace("/");
+    router.replace(takeAfterLogin());
   }
 
   return (

@@ -167,6 +167,19 @@ class UserApiKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class ShareLink(Base):
+    """A read-only public link to a summary, note or flashcard deck. Deleting the row stops sharing."""
+    __tablename__ = "share_links"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "item_id", name="uq_share_link_item"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    token: Mapped[str] = mapped_column(String(32), unique=True)  # unguessable, from secrets.token_urlsafe
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # summary | note | deck
+    item_id: Mapped[str] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Summary(Base):
     __tablename__ = "summaries"
 

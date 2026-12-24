@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { Markdown } from "@/components/Markdown";
+import { ShareButton } from "@/components/ShareButton";
 import { btnGhost, btnPrimary, ErrorBox, errorMessage, Spinner } from "@/components/ui";
 import { api, type Note, type NoteAction } from "@/lib/api";
 
@@ -133,6 +134,7 @@ export default function NoteEditor() {
             <button onClick={() => setPreview((p) => !p)} className={btnGhost} aria-pressed={preview}>
               {preview ? <><Pencil className="size-4" /> Edit</> : <><Eye className="size-4" /> Preview</>}
             </button>
+            <ShareButton kind="note" itemId={id} />
             <button onClick={remove} aria-label="Delete note" title="Delete" className={btnGhost}><Trash2 className="size-4" /></button>
           </div>
         </div>
