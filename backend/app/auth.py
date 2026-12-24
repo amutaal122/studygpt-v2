@@ -1,3 +1,6 @@
+from functools import lru_cache
+
+import anyio
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -8,6 +11,31 @@ from app.db import get_session
 from app.models import User
 
 _bearer = HTTPBearer(auto_error=False)
+_ASYMMETRIC = ["ES256", "RS256"]
+
+
+@lru_cache
+def _jwks_client(url: str) -> jwt.PyJWKClient:
+    return jwt.PyJWKClient(url, cache_keys=True, lifespan=3600)  # keys cached; refetched on an unknown `kid`
+
+
+async def decode_token(token: str, settings: Settings) -> dict:
+    """Verify a Supabase access token. The header's `alg` only selects between two fixed allowlists, never
+    the algorithm itself: HS256 is checked against the shared secret, ES256/RS256 only against keys from the
+    configured JWKS URL (so a token cannot pick `none` or confuse a public key with an HMAC secret)."""
+    header = jwt.get_unverified_header(token)
+    alg = header.get("alg")
+    options = {"require": ["sub", "exp"]}
+    extra = {"issuer": settings.jwt_issuer} if settings.jwt_issuer else {}
+    if alg == "HS256":
+        return jwt.decode(token, settings.jwt_secret, algorithms=["HS256"], audience=settings.jwt_audience,
+                          options=options, **extra)
+    if alg in _ASYMMETRIC and settings.jwt_jwks_url:
+        client = _jwks_client(settings.jwt_jwks_url)
+        key = await anyio.to_thread.run_sync(client.get_signing_key_from_jwt, token)  # blocking HTTP: off the loop
+        return jwt.decode(token, key.key, algorithms=_ASYMMETRIC, audience=settings.jwt_audience,
+                          options=options, **extra)
+    raise jwt.InvalidAlgorithmError("unsupported token algorithm")
 
 
 async def get_current_user(
@@ -15,17 +43,11 @@ async def get_current_user(
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> User:
-    """Verify the bearer JWT (HS256, Supabase-compatible) and auto-provision a free-plan user."""
+    """Verify the bearer JWT and auto-provision a free-plan user."""
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
     try:
-        claims = jwt.decode(
-            creds.credentials,
-            settings.jwt_secret,
-            algorithms=["HS256"],
-            audience=settings.jwt_audience,
-            options={"require": ["sub", "exp"]},
-        )
+        claims = await decode_token(creds.credentials, settings)
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
 

@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     # JWT verification (Supabase-compatible HS256). No default: must come from env.
     jwt_secret: str = Field(min_length=16)
     jwt_audience: str = "authenticated"
+    # Newer Supabase projects sign tokens with an asymmetric key (ES256/RS256). Set the JWKS URL to accept them,
+    # e.g. https://<ref>.supabase.co/auth/v1/.well-known/jwks.json. HS256 with jwt_secret keeps working.
+    jwt_jwks_url: str | None = None
+    jwt_issuer: str | None = None  # when set, tokens must carry this `iss`
+    # Browser origins allowed to call the API (the Next.js frontend).
+    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     upload_dir: str = "uploads"
     allowed_extensions: tuple[str, ...] = ("pdf", "doc", "docx", "ppt", "pptx", "txt")
     embedding_dim: int = 1024  # BGE-M3
