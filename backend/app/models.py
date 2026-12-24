@@ -114,6 +114,23 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class Summary(Base):
+    __tablename__ = "summaries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(16))  # brief | detailed | study_guide
+    document_ids: Mapped[list] = mapped_column(JSON, default=list)
+    fingerprint: Mapped[str] = mapped_column(String(64), index=True)  # kind + documents' content hashes: cache key
+    content: Mapped[str] = mapped_column(Text)  # markdown with [n] citations
+    sources: Mapped[list] = mapped_column(JSON, default=list)  # [{n, document_id, chunk_id, filename, page, heading}]
+    sections_used: Mapped[int] = mapped_column(Integer)
+    sections_total: Mapped[int] = mapped_column(Integer)
+    model: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
 class Quiz(Base):
     __tablename__ = "quizzes"
 
