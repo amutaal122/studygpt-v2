@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
-from app.models import Conversation, Document, Message, QuizAttempt, Review, User
+from app.models import Conversation, Document, FocusSession, Message, QuizAttempt, Review, User
 from app.routers.flashcards import stats as flashcard_stats
 from app.routers.quizzes import weak_topics
 
@@ -57,7 +57,8 @@ async def progress(user: User = Depends(get_current_user), session: AsyncSession
     quizzes = await _per_day(session, QuizAttempt.created_at, QuizAttempt.user_id == user.id, since)
     chats = await _per_day(session, Message.created_at, (Conversation.user_id == user.id) & (Message.role == "user"),
                            since, joins=[(Conversation, Conversation.id == Message.conversation_id)])
-    active = {d for src in (reviews, quizzes, chats) for d, n in src.items() if n > 0}
+    focus = await _per_day(session, FocusSession.started_at, FocusSession.user_id == user.id, since)
+    active = {d for src in (reviews, quizzes, chats, focus) for d, n in src.items() if n > 0}
     current, longest = streaks(active, today)
 
     activity = [{"date": (d := today - timedelta(days=i)).isoformat(), "reviews": reviews.get(d, 0),

@@ -83,6 +83,8 @@ export type PlanItem = {
   progress: { done: number; total: number }; created_at: string;
 };
 export type Plan = PlanItem & { topics: { name: string; weight: number }[]; document_ids: string[]; days: PlanDay[]; today: string };
+export type FocusSession = { id: string; minutes: number; label: string; plan_id: string | null; task_id: string | null; started_at: string };
+export type FocusStats = { today_minutes: number; week: { sessions: number; minutes: number }; month: { sessions: number; minutes: number }; per_day: Record<string, number> };
 export type NoteAction = "rewrite" | "expand" | "explain" | "simplify" | "fix";
 export type WeakTopic = { topic: string; correct: number; total: number; accuracy: number; weak: boolean };
 
