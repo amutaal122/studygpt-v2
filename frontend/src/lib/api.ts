@@ -160,7 +160,7 @@ export type ChatBody = {
   mode?: "tutor" | "simple" | "steps" | "exam" | "socratic";
 };
 
-async function* sseStream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<{ event: string; data: unknown }> {
+export async function* sseStream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<{ event: string; data: unknown }> {
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {

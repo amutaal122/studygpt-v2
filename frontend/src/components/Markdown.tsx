@@ -8,7 +8,7 @@ import type { Source } from "@/lib/api";
 // Some models cite as 【1†L1-L3】 or with full-width brackets; treat those like [1].
 const MARK = /[[【〔［]\s*(\d{1,2})(?:†[^\]】〕］\n]*)?\s*[\]】〕］]/g;
 
-function linkCitations(text: string, max: number): string {
+export function linkCitations(text: string, max: number): string {
   if (max === 0) return text;
   return text
     .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g)
