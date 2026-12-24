@@ -74,6 +74,9 @@ export type Progress = {
   quizzes: { attempts_30d: number; average_percent_30d: number | null; weak_topics: WeakTopic[] };
   documents_ready: number;
 };
+export type NoteItem = { id: string; title: string; preview: string; updated_at: string };
+export type Note = { id: string; title: string; content: string; updated_at: string; created_at: string };
+export type NoteAction = "rewrite" | "expand" | "explain" | "simplify" | "fix";
 export type WeakTopic = { topic: string; correct: number; total: number; accuracy: number; weak: boolean };
 
 export type DeckListItem = { id: string; title: string; created_at: string; cards: number; due: number };
