@@ -91,3 +91,19 @@ async def test_search_counts_as_usage_and_returns_empty_for_no_documents(pg_sess
         n = (await s.execute(select(func.count(UsageLedger.id)).where(
             UsageLedger.user_id == "newbie", UsageLedger.feature == "search"))).scalar_one()
     assert n == 1
+
+
+async def test_vectors_from_another_embedder_are_never_compared(pg_sessionmaker, tmp_path):
+    from app.retrieval import hybrid_search
+
+    class Other(HashEmbedder):
+        name = "other-model"
+
+    await _ingest(pg_sessionmaker, tmp_path, "alice", "a1", "Photosynthesis converts sunlight into glucose.")
+    async with pg_sessionmaker() as s:
+        assert (await s.get(Document, "a1")).embedder == "hash"  # ingest records the model
+        same = await hybrid_search(s, "alice", "photosynthesis", EMB)
+        other = await hybrid_search(s, "alice", "photosynthesis", Other(1024))
+    assert same.top_similarity is not None and "vector" in same.hits[0].matched_by
+    # Different model: no vector hits at all, but keyword search still finds the document.
+    assert other.top_similarity is None and other.hits and other.hits[0].matched_by == ["fulltext"]
