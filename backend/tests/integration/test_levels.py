@@ -60,3 +60,17 @@ async def test_summary_cache_is_per_level(pg_sessionmaker, tmp_path):
     finally:
         app.dependency_overrides.clear()
     assert (a.json()["cached"], b.json()["cached"], d.json()["cached"]) == (False, True, False)
+
+
+async def test_chat_answer_mode_reaches_the_prompt_and_is_validated(pg_sessionmaker, tmp_path):
+    from app.levels import mode_rules
+    llm = ScriptedProvider(["Hint.", "Plain."])
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            a = await c.post("/chat", headers=hdr(), json={"message": "explain gravity", "grounding": "general", "mode": "socratic"})
+            b = await c.post("/chat", headers=hdr(), json={"message": "explain gravity", "grounding": "general"})
+            bad = await c.post("/chat", headers=hdr(), json={"message": "hi there friend", "mode": "hack"})
+    finally:
+        app.dependency_overrides.clear()
+    assert a.status_code == 200 and b.status_code == 200 and bad.status_code == 422
+    assert mode_rules("socratic") in llm.prompts[0][0]["content"] and mode_rules("socratic") not in llm.prompts[1][0]["content"]
