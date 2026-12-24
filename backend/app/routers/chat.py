@@ -3,8 +3,8 @@ from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, field_validator
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth import get_current_user
@@ -87,6 +87,48 @@ async def list_conversations(user: User = Depends(get_current_user), session: As
     rows = await session.execute(select(Conversation).where(Conversation.user_id == user.id)
                                  .order_by(Conversation.updated_at.desc()).limit(100))
     return rows.scalars().all()
+
+
+class ConversationPatch(BaseModel):
+    title: str
+
+    @field_validator("title")
+    @classmethod
+    def _clean(cls, v: str) -> str:
+        v = " ".join(v.split())  # collapse whitespace and newlines
+        if not v:
+            raise ValueError("Title cannot be empty")
+        if len(v) > 200:
+            raise ValueError("Title is too long (200 characters max)")
+        return v
+
+
+async def _own_conversation(session: AsyncSession, conversation_id: str, user: User) -> Conversation:
+    conv = await session.get(Conversation, conversation_id)
+    if conv is None or conv.user_id != user.id:  # same 404 for missing and foreign
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    return conv
+
+
+@router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
+async def rename_conversation(conversation_id: str, body: ConversationPatch,
+                              user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    conv = await _own_conversation(session, conversation_id, user)
+    # Setting updated_at explicitly overrides the column's onupdate: a rename must not reorder the list.
+    await session.execute(update(Conversation).where(Conversation.id == conv.id)
+                          .values(title=body.title, updated_at=Conversation.updated_at))
+    await session.commit()
+    await session.refresh(conv)
+    return conv
+
+
+@router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_conversation(conversation_id: str, user: User = Depends(get_current_user),
+                              session: AsyncSession = Depends(get_session)):
+    """Delete a conversation and its messages (FK cascade). Token usage already spent stays in the ledger."""
+    conv = await _own_conversation(session, conversation_id, user)
+    await session.delete(conv)
+    await session.commit()
 
 
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
