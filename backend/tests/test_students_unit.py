@@ -36,7 +36,7 @@ def test_free_mail_never_qualifies_by_domain():
 
 
 @pytest.mark.parametrize("amr,ok", [([{"method": "otp"}], True), ([{"method": "password"}, {"method": "magiclink"}], True),
-                                    ([{"method": "password"}], False), ([], False), (None, False), (["otp"], False)])
+                                    ([{"method": "email/signup"}], True), ([{"method": "password"}], False), ([], False), (None, False), (["otp"], False)])
 def test_only_a_mailbox_sign_in_proves_the_address(amr, ok):
     assert (proven_email({"email": "a@mit.edu", "amr": amr}) == "a@mit.edu") is ok
 

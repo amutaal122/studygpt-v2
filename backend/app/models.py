@@ -222,7 +222,7 @@ class ShareLink(Base):
 class Summary(Base):
     __tablename__ = "summaries"
     __table_args__ = (
-        CheckConstraint("kind IN ('brief','detailed','study_guide','guide','past_paper','mind_map','audio')", name="ck_summaries_kind"),
+        CheckConstraint("kind IN ('brief','detailed','study_guide','guide','past_paper','mind_map','audio','predicted')", name="ck_summaries_kind"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)

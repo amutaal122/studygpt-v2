@@ -183,6 +183,11 @@ async def generate_summary(session: AsyncSession, user_id: str, router: LLMRoute
         from app.summary.paper import generate_paper_analysis  # imported here: paper.py imports this module
 
         return await generate_paper_analysis(session, user_id, router, document_ids=document_ids, refresh=refresh)
+    if kind == "predicted":
+        from app.summary.predicted import generate_predicted
+
+        return await generate_predicted(session, user_id, router, document_ids=document_ids, level=level,
+                                        refresh=refresh)
     chunks, total, shas = await select_for_summary(session, user_id, document_ids, limit=MAX_SOURCES * MAX_BATCHES)
     fp = fingerprint(kind, shas, level)
     if not refresh and (hit := await find_cached(session, user_id, fp)):
