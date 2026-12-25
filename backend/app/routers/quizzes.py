@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
@@ -12,7 +12,7 @@ from app.db import get_session
 from app.entitlements import ensure_feature, ensure_quota, record_usage, require_feature
 from app.llm.base import AllProvidersUnavailable, ProviderError
 from app.llm.router import LLMRouter
-from app.models import Quiz, QuizAnswer, QuizAttempt, QuizQuestion, User
+from app.models import Card, Deck, Quiz, QuizAnswer, QuizAttempt, QuizQuestion, User
 from app.levels import Level
 from app.quiz.generate import NoContent, QuizGenerationFailed, generate_quiz
 from app.quiz.grade import Grade, correct_answer_text, grade_auto, grade_short_batch
@@ -268,3 +268,54 @@ async def regrade(quiz_id: str, attempt_id: str, user: User = Depends(get_curren
         attempt.graded, attempt.score = len(done), sum(1 for a in done if a.correct)
         await session.commit()
     return _attempt_view(attempt, questions, answers)
+
+
+MISSED_DECK_PREFIX = "Missed: "
+
+
+@router.post("/{quiz_id}/attempts/{attempt_id}/flashcards", status_code=status.HTTP_201_CREATED)
+async def missed_to_flashcards(quiz_id: str, attempt_id: str, user: User = Depends(require_feature("flashcards")),
+                               session: AsyncSession = Depends(get_session)):
+    """Turn the questions answered wrongly (or not graded) in an attempt into flashcards, with no AI call and no quota.
+    Cards go into one deck per quiz, "Missed: <quiz title>"; a question already in that deck is not added twice,
+    so doing this after every attempt only adds what is new."""
+    from app.routers.flashcards import MAX_CARDS_PER_USER
+
+    quiz = await _owned_quiz(session, user, quiz_id)
+    attempt, answers = await _owned_attempt(session, user, quiz, attempt_id)
+    missed = [q for q in await _questions(session, quiz.id) if q.id in answers and answers[q.id].correct is not True]
+    if not missed:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing was missed in this attempt.")
+    title = (MISSED_DECK_PREFIX + quiz.title)[:200]
+    deck = (await session.execute(select(Deck).where(Deck.user_id == user.id, Deck.title == title)
+                                  .order_by(Deck.created_at).limit(1))).scalar_one_or_none()
+    have: set[str] = set()
+    last = 0
+    if deck is None:
+        deck = Deck(user_id=user.id, title=title, document_ids=list(quiz.document_ids or []), model=None)
+        session.add(deck)
+        await session.flush()
+    else:
+        existing = (await session.execute(select(Card.front, Card.ordinal).where(Card.deck_id == deck.id))).all()
+        have = {f for f, _ in existing}
+        last = max((o for _, o in existing), default=0)
+    new = []
+    for q in missed:
+        front = q.question.strip()[:600]
+        if front in have:
+            continue
+        have.add(front)
+        back = correct_answer_text(q).strip()
+        if q.type == "tf":
+            back = "True" if back == "true" else "False"
+        if q.explanation.strip():
+            back += f"\n\n{q.explanation.strip()}"
+        new.append(Card(deck_id=deck.id, user_id=user.id, ordinal=last + len(new) + 1, front=front, back=back[:1200],
+                        topic=(q.topic or "")[:120], source=q.source or {}))
+    total = (await session.execute(select(func.count(Card.id)).where(Card.user_id == user.id))).scalar_one()
+    if total + len(new) > MAX_CARDS_PER_USER:
+        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED,
+                            {"message": f"Card limit ({MAX_CARDS_PER_USER}) reached", "upgrade": True})
+    session.add_all(new)
+    await session.commit()
+    return {"deck_id": deck.id, "title": deck.title, "added": len(new), "already_there": len(missed) - len(new)}
