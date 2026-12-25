@@ -13,7 +13,7 @@ from app.auth import require_student
 from app.config import Settings, get_settings
 from app.middleware import REQUEST_ID_HEADER, BodyLimitMiddleware, RateLimitMiddleware, RequestContextMiddleware, request_id_of
 from app.db import get_sessionmaker
-from app.routers import chat, documents, flashcards, focus, global_search, guides, highlights, keys, library, me, notes, plans, progress, quizzes, search, shares, study_sessions, summaries, today
+from app.routers import chat, coach, documents, flashcards, focus, global_search, guides, highlights, keys, library, me, notes, plans, progress, quizzes, search, shares, study_sessions, summaries, today
 from app.ingestion.embedder import get_embedder
 from app.seed import seed_plans
 
@@ -78,7 +78,7 @@ app.include_router(flashcards.public_router)
 app.include_router(me.router)
 app.include_router(shares.router)
 for _module in (documents, search, chat, quizzes, flashcards, summaries, guides, progress, notes,
-                plans, focus, global_search, keys, today, highlights, library, study_sessions):
+                plans, focus, global_search, keys, today, highlights, library, study_sessions, coach):
     app.include_router(_module.router, dependencies=[Depends(require_student)])
 
 

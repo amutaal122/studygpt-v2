@@ -167,6 +167,14 @@ export type StudyStats = {
   today_minutes: number; week_minutes: number; streak_days: number;
   by_activity: Record<string, number>;
   daily_breakdown: { date: string; minutes: number }[];
+  heatmap: { date: string; minutes: number }[];
+};
+export type Coach = {
+  goal: { minutes: number; today_minutes: number; met: boolean; streak_days: number };
+  action: { kind: string; title: string; why: string; href: string; button: string; technique: { name: string; how: string } };
+  exam: { plan_id: string; title: string; days_left: number } | null;
+  forecast: { date: string; cards: number }[];
+  weak_topics: { topic: string; accuracy: number }[];
 };
 
 export type CustomQuestionIn = {

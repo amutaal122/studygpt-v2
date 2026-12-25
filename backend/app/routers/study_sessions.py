@@ -7,6 +7,7 @@ from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
+from app.coach import streak
 from app.db import get_session
 from app.models import StudySession, User
 
@@ -49,6 +50,17 @@ async def log_session(req: SessionCreate, user: User = Depends(get_current_user)
     return _out(ss)
 
 
+HEATMAP_DAYS = 84
+
+
+async def seconds_by_day(session: AsyncSession, user_id: str) -> dict:
+    """Seconds studied on each UTC day that has any."""
+    day = cast(func.timezone("UTC", StudySession.started_at), Date)
+    rows = await session.execute(select(day, func.sum(StudySession.duration_seconds))
+                                 .where(StudySession.user_id == user_id).group_by(day))
+    return {d: int(n) for d, n in rows.all()}
+
+
 @router.get("/stats")
 async def stats(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
     now = datetime.now(timezone.utc)
@@ -56,30 +68,10 @@ async def stats(user: User = Depends(get_current_user), session: AsyncSession = 
     today_start = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
     week_start = today_start - timedelta(days=6)
 
-    # Today's minutes
-    today_secs = (await session.execute(
-        select(func.coalesce(func.sum(StudySession.duration_seconds), 0))
-        .where(StudySession.user_id == user.id, StudySession.started_at >= today_start)
-    )).scalar_one()
+    by_day = await seconds_by_day(session, user.id)
 
-    # This week's minutes
-    week_secs = (await session.execute(
-        select(func.coalesce(func.sum(StudySession.duration_seconds), 0))
-        .where(StudySession.user_id == user.id, StudySession.started_at >= week_start)
-    )).scalar_one()
-
-    # Streak: consecutive days with >= 1 session, counting back from today
-    day_col = cast(func.timezone("UTC", StudySession.started_at), Date)
-    active_days = set(d for (d,) in (await session.execute(
-        select(day_col).where(StudySession.user_id == user.id)
-        .group_by(day_col)
-    )).all())
-
-    streak = 0
-    check = today
-    while check in active_days:
-        streak += 1
-        check -= timedelta(days=1)
+    def minutes(days_ago: int) -> float:
+        return round(by_day.get(today - timedelta(days=days_ago), 0) / 60, 1)
 
     # By activity this week
     by_activity_rows = (await session.execute(
@@ -89,21 +81,12 @@ async def stats(user: User = Depends(get_current_user), session: AsyncSession = 
     )).all()
     by_activity = {row[0]: round(int(row[1]) / 60, 1) for row in by_activity_rows}
 
-    # Daily breakdown last 7 days
-    daily_rows = dict((await session.execute(
-        select(day_col, func.sum(StudySession.duration_seconds))
-        .where(StudySession.user_id == user.id, StudySession.started_at >= week_start)
-        .group_by(day_col)
-    )).all())
-    daily_breakdown = [
-        {"date": (today - timedelta(days=i)).isoformat(), "minutes": round(int(daily_rows.get(today - timedelta(days=i), 0)) / 60, 1)}
-        for i in range(6, -1, -1)
-    ]
-
+    days = [{"date": (today - timedelta(days=i)).isoformat(), "minutes": minutes(i)} for i in range(HEATMAP_DAYS - 1, -1, -1)]
     return {
-        "today_minutes": round(int(today_secs) / 60, 1),
-        "week_minutes": round(int(week_secs) / 60, 1),
-        "streak_days": streak,
+        "today_minutes": minutes(0),
+        "week_minutes": round(sum(by_day.get(today - timedelta(days=i), 0) for i in range(7)) / 60, 1),
+        "streak_days": streak(set(by_day), today),
         "by_activity": by_activity,
-        "daily_breakdown": daily_breakdown,
+        "daily_breakdown": days[-7:],
+        "heatmap": days,  # 12 weeks, oldest first
     }

@@ -45,6 +45,7 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     plan_code: Mapped[str] = mapped_column(ForeignKey("plans.code"), default="free")
     level: Mapped[str | None] = mapped_column(String(16), nullable=True)  # default study level
+    daily_goal_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
     # Written by app/students.py from the verified sign-in email. Default: not a student.
     is_student: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sql_false())
     student_email: Mapped[str | None] = mapped_column(String(320), nullable=True)

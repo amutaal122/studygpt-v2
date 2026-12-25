@@ -2,6 +2,7 @@
 
 import { Flame, Clock, CalendarDays } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Heatmap } from "@/components/Heatmap";
 import { card, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import { api, type StudyStats } from "@/lib/api";
 
@@ -107,6 +108,7 @@ export default function StatsPage() {
           ))}
         </div>
       </section>
+      <Heatmap days={stats.heatmap} />
     </Page>
   );
 }
