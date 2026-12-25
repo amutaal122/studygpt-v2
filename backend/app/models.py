@@ -91,6 +91,7 @@ class Document(Base):
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending, processing, ready, failed
     embedder: Mapped[str | None] = mapped_column(String(96), nullable=True)  # model that produced its vectors
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subject: Mapped[str | None] = mapped_column(String(40), nullable=True)  # the student's own label, e.g. "Biology"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

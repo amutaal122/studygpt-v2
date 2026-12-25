@@ -12,6 +12,7 @@ class DocumentOut(BaseModel):
     size_bytes: int
     status: str
     error: str | None = None
+    subject: str | None = None
     created_at: datetime
 
 

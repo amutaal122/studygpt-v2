@@ -71,7 +71,20 @@ export function useDocuments() {
     }
   }, []);
 
-  return { docs, loaded, uploading, error, clearError: () => setError(null), refresh, upload, remove };
+  /** Label a document with a subject (blank clears it). The list updates only once the server has saved it. */
+  const setSubject = useCallback(async (id: string, subject: string): Promise<boolean> => {
+    setError(null);
+    try {
+      const d = await api<Doc>(`/documents/${id}`, { method: "PATCH", body: JSON.stringify({ subject }) });
+      setDocs((cur) => cur.map((x) => (x.id === id ? { ...x, subject: d.subject } : x)));
+      return true;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not save the subject. Please try again.");
+      return false;
+    }
+  }, []);
+
+  return { docs, loaded, uploading, error, clearError: () => setError(null), refresh, upload, remove, setSubject };
 }
 
 export const isPending = (d: Doc) => PENDING.has(d.status);

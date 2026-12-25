@@ -4,6 +4,7 @@ from pathlib import Path
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -118,3 +119,27 @@ async def delete_document(document_id: str, user: User = Depends(get_current_use
     await session.commit()
     if path is not None:  # after commit: a failed file removal must not resurrect the row
         await anyio.to_thread.run_sync(lambda: path.unlink(missing_ok=True))
+
+
+class DocumentPatch(BaseModel):
+    subject: str | None = Field(default=None, max_length=200)  # null or blank clears it
+
+    @field_validator("subject")
+    @classmethod
+    def _tidy(cls, v: str | None) -> str | None:
+        v = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", v or "")).strip()
+        if len(v) > 40:
+            raise ValueError("A subject can be at most 40 characters.")
+        return v or None
+
+
+@router.patch("/{document_id}", response_model=DocumentOut)
+async def update_document(document_id: str, body: DocumentPatch, user: User = Depends(get_current_user),
+                          session: AsyncSession = Depends(get_session)):
+    """Label a document with a subject (or clear it) so it can be found and picked in groups."""
+    doc = await session.get(Document, document_id)
+    if doc is None or doc.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    doc.subject = body.subject
+    await session.commit()
+    return doc
