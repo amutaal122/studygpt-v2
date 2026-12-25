@@ -26,6 +26,7 @@ from app.routers.chat import get_llm_router
 
 log = logging.getLogger("studygpt.flashcards")
 router = APIRouter(prefix="/flashcards", tags=["flashcards"])
+public_router = APIRouter(prefix="/flashcards", tags=["flashcards"])  # viewing a shared deck needs no sign-in
 
 MAX_CARDS_PER_USER = 5000  # storage guard
 
@@ -314,7 +315,7 @@ async def unshare_deck(deck_id: str, user: User = Depends(get_current_user), ses
     await session.commit()
 
 
-@router.get("/shared/{token}")
+@public_router.get("/shared/{token}")
 async def get_shared_deck(token: str, session: AsyncSession = Depends(get_session)):
     deck = (await session.execute(select(Deck).where(Deck.share_token == token))).scalar_one_or_none()
     if deck is None:

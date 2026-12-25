@@ -8,12 +8,12 @@ import decimal
 from pathlib import Path
 
 import anyio
-from sqlalchemy import delete, select
+from sqlalchemy import delete, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
-    Card, Conversation, Deck, Document, FocusSession, Message, Note, Quiz, QuizAnswer, QuizAttempt, QuizQuestion,
-    Review, ShareLink, StudyPlan, Summary, User, UserApiKey,
+    Card, Conversation, Deck, Document, FocusSession, Highlight, Message, Note, Quiz, QuizAnswer, QuizAttempt, QuizBookmark,
+    QuizQuestion, Review, ShareLink, StudyPlan, StudySession, Summary, User, UserApiKey,
 )
 
 # Columns never exported: file locations on the server and the search vectors.
@@ -29,7 +29,9 @@ def _value(v):
 
 
 def row(obj) -> dict:
-    out = {c.key: _value(getattr(obj, c.key)) for c in obj.__table__.columns if c.key not in _SKIP}
+    # Column name in the file, attribute name on the object: they differ for study_sessions.metadata.
+    out = {a.columns[0].name: _value(getattr(obj, a.key)) for a in inspect(type(obj)).column_attrs
+           if a.columns[0].name not in _SKIP}
     if hasattr(obj, "document_ids"):  # summaries, quizzes, decks and plans list the documents they came from
         out["document_ids"] = list(obj.document_ids)
     return out
@@ -67,6 +69,9 @@ async def export_data(session: AsyncSession, user: User) -> dict:
         "summaries": await _all(session, Summary, Summary.user_id == uid, order=Summary.created_at),
         "study_plans": await _all(session, StudyPlan, StudyPlan.user_id == uid, order=StudyPlan.created_at),
         "focus_sessions": await _all(session, FocusSession, FocusSession.user_id == uid, order=FocusSession.started_at),
+        "study_sessions": await _all(session, StudySession, StudySession.user_id == uid, order=StudySession.started_at),
+        "highlights": await _all(session, Highlight, Highlight.user_id == uid, order=Highlight.created_at),
+        "quiz_bookmarks": await _all(session, QuizBookmark, QuizBookmark.user_id == uid, order=QuizBookmark.created_at),
         "quizzes": quizzes,
         "quiz_attempts": attempts,
         "flashcard_decks": decks,
@@ -88,6 +93,9 @@ async def delete_data(session: AsyncSession, user: User) -> dict:
         counts[name] = (await session.execute(delete(model).where(*where))).rowcount or 0
 
     # Children first (most also cascade in the database; being explicit keeps this correct if that changes).
+    await wipe("study_sessions", StudySession, StudySession.user_id == uid)
+    await wipe("highlights", Highlight, Highlight.user_id == uid)
+    await wipe("quiz_bookmarks", QuizBookmark, QuizBookmark.user_id == uid)
     await wipe("reviews", Review, Review.user_id == uid)
     await wipe("cards", Card, Card.user_id == uid)
     await wipe("decks", Deck, Deck.user_id == uid)

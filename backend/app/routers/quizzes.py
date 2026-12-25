@@ -139,7 +139,7 @@ async def difficulty_recommendation(
             .order_by(QuizAttempt.created_at.desc())
             .limit(10)
         )).all()
-        by_diff[diff] = [round(100 * s / g, 1) for s, g in rows]
+        by_diff[diff] = [round(100 * s / g, 1) for s, g in reversed(rows)]  # oldest first, so "up" means improving
 
     stats: dict[str, DifficultyStats] = {}
     for diff in _LEVELS:
@@ -337,8 +337,9 @@ class BookmarkBody(BaseModel):
 async def bookmark_question(question_id: str, body: BookmarkBody | None = None,
                             user: User = Depends(get_current_user),
                             session: AsyncSession = Depends(get_session)):
-    q = await session.get(QuizQuestion, question_id)
-    if not q:
+    q = (await session.execute(select(QuizQuestion.id).join(Quiz, Quiz.id == QuizQuestion.quiz_id).where(
+        QuizQuestion.id == question_id, Quiz.user_id == user.id))).scalar_one_or_none()
+    if q is None:  # same 404 for missing and foreign: the bookmark list shows answers
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
     existing = (await session.execute(
         select(QuizBookmark).where(QuizBookmark.user_id == user.id, QuizBookmark.question_id == question_id)

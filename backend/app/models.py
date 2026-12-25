@@ -3,8 +3,9 @@ from datetime import date, datetime, timezone
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
-    JSON, BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint,
+    JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint,
 )
+from sqlalchemy import false as sql_false
 from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.ext.orderinglist import ordering_list
 from sqlalchemy import text as sql_text  # aliased: Chunk has a column named `text`
@@ -44,6 +45,10 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     plan_code: Mapped[str] = mapped_column(ForeignKey("plans.code"), default="free")
     level: Mapped[str | None] = mapped_column(String(16), nullable=True)  # default study level
+    # Written by app/students.py from the verified sign-in email. Default: not a student.
+    is_student: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sql_false())
+    student_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    student_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     plan: Mapped[Plan] = relationship(lazy="joined")

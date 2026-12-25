@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.account import delete_data, export_data
-from app.auth import get_current_user
+from app.auth import get_current_user, require_student
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.entitlements import requests_today, tokens_used_this_month
@@ -21,13 +21,20 @@ class PreferencesIn(BaseModel):
     level: Level | None = None  # null clears the default
 
 
+@router.get("/access")
+async def my_access(user: User = Depends(get_current_user), settings: Settings = Depends(get_settings)):
+    """Open to every signed-in account, like export and delete-data below: a blocked student still needs all three."""
+    return {"students_only": settings.students_only, "is_student": user.is_student,
+            "allowed": user.is_student or not settings.students_only}
+
+
 @router.get("/preferences")
-async def get_preferences(user: User = Depends(get_current_user)):
+async def get_preferences(user: User = Depends(require_student)):
     return {"level": user.level}
 
 
 @router.put("/preferences")
-async def set_preferences(body: PreferencesIn, user: User = Depends(get_current_user),
+async def set_preferences(body: PreferencesIn, user: User = Depends(require_student),
                           session: AsyncSession = Depends(get_session)):
     """Save the default study level used when a request does not name one."""
     user.level = body.level
@@ -36,7 +43,7 @@ async def set_preferences(body: PreferencesIn, user: User = Depends(get_current_
 
 
 @router.get("/usage", response_model=UsageOut)
-async def usage(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session),
+async def usage(user: User = Depends(require_student), session: AsyncSession = Depends(get_session),
                 settings: Settings = Depends(get_settings)):
     p = user.plan
     return UsageOut(

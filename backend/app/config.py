@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     # e.g. https://<ref>.supabase.co/auth/v1/.well-known/jwks.json. HS256 with jwt_secret keeps working.
     jwt_jwks_url: str | None = None
     jwt_issuer: str | None = None  # when set, tokens must carry this `iss`
+    # Students only. When on, everyone else gets a 403 from every endpoint except data export and deletion.
+    # School addresses (.edu, .edu.xx, .ac.xx) qualify; the comma-separated lists add more (see app/students.py).
+    # Put your own address in student_emails BEFORE turning this on, or you lock yourself out.
+    students_only: bool = False
+    student_domains: str = ""  # e.g. "myschool.org,college.example"
+    student_emails: str = ""   # single addresses, for students without a school mailbox
     # Browser origins allowed to call the API (the Next.js frontend).
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     upload_dir: str = "uploads"

@@ -4,6 +4,7 @@ import { Loader2, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { takeAfterLogin } from "@/lib/afterLogin";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { authConfigured, supabase } from "@/lib/supabase";
 
@@ -26,11 +27,18 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const [studentsOnly, setStudentsOnly] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!loading && session) router.replace(takeAfterLogin());
   }, [loading, session, router]);
+
+  useEffect(() => {
+    let alive = true;
+    api<{ students_only: boolean }>("/access").then((a) => alive && setStudentsOnly(a.students_only)).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -74,6 +82,12 @@ export default function LoginPage() {
         <h1 className="mb-1 text-center text-3xl font-semibold tracking-tight">StudyGPT</h1>
         <p className="mb-8 text-center text-sm text-muted">Study from your own notes, with sources you can check.</p>
 
+        {studentsOnly && (
+          <p className="mb-4 rounded-lg border border-line bg-surface p-3 text-sm">
+            For students only. Use your school or university email (for example name@university.edu.pk).
+          </p>
+        )}
+
         {!authConfigured && (
           <p role="alert" className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
             Sign-in is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local.
@@ -91,7 +105,7 @@ export default function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
+              placeholder={studentsOnly ? "you@university.edu.pk" : "you@example.com"}
               className="w-full rounded-xl border border-line bg-surface px-4 py-3 outline-none placeholder:text-muted focus:border-white/40"
             />
             <button

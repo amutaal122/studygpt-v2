@@ -24,7 +24,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 
 
 async def _recreate_db() -> None:
-    conn = await asyncpg.connect(ADMIN_DSN, timeout=3)
+    conn = await asyncpg.connect(ADMIN_DSN, timeout=20)
     try:
         await conn.execute(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)")
         await conn.execute(f"CREATE DATABASE {TEST_DB}")

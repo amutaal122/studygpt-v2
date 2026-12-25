@@ -1,10 +1,10 @@
 "use client";
 
-import { Check, Download, KeyRound, Loader2, ShieldAlert, Trash2 } from "lucide-react";
+import { Check, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppContext";
+import { YourData } from "@/components/YourData";
 import { btnGhost, btnIcon, btnPrimary, card, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
-import { downloadText } from "@/lib/download";
 import { api, type KeyProvider, type KeysOut, type StoredKey } from "@/lib/api";
 
 const PROVIDERS: { id: KeyProvider; name: string; where: string; url: string }[] = [
@@ -72,77 +72,6 @@ function ProviderRow({ p, stored, onChange }: { p: (typeof PROVIDERS)[number]; s
       <p className="mt-1.5 text-xs text-muted">Get a free key at <a href={p.url} target="_blank" rel="noreferrer" className="underline hover:text-white">{p.where}</a>.</p>
       {error && <p role="alert" className="mt-2 text-sm text-red-300">{error}</p>}
     </li>
-  );
-}
-
-const CONFIRM_WORD = "DELETE";
-
-/** Download everything as a file, or delete everything. Deleting needs the word typed, so it cannot happen by a stray tap. */
-function YourData() {
-  const [busy, setBusy] = useState<"export" | "delete" | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [typed, setTyped] = useState("");
-  const [open, setOpen] = useState(false);
-
-  async function download() {
-    setBusy("export");
-    setError(null);
-    try {
-      const data = await api<unknown>("/me/export");
-      downloadText("studygpt-data.json", JSON.stringify(data, null, 2), "application/json");
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function wipe(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy("delete");
-    setError(null);
-    try {
-      await api("/me/delete-data", { method: "POST", body: JSON.stringify({ confirm: CONFIRM_WORD }) });
-      window.location.reload(); // reload: nothing from the deleted data stays on screen
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(null);
-    }
-  }
-
-  return (
-    <section className={`${card} mt-6`}>
-      <h2 className="mb-1 flex items-center gap-2 font-medium"><ShieldAlert className="size-4" /> Your data</h2>
-      <p className="text-sm text-muted">
-        Download everything you made (chats, notes, summaries, quizzes, flashcards, plans) as one file. Uploaded files are not
-        included, so keep your originals. Your own API keys are never exported.
-      </p>
-      {error && <div className="mt-3"><ErrorBox>{error}</ErrorBox></div>}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button onClick={download} disabled={busy !== null} className={btnGhost}>
-          {busy === "export" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Download my data
-        </button>
-        {!open && <button onClick={() => setOpen(true)} className={`${btnGhost} text-red-300`}><Trash2 className="size-4" /> Delete all my data</button>}
-      </div>
-      {open && (
-        <form onSubmit={wipe} className="mt-4 space-y-3 rounded-xl border border-red-500/40 bg-red-500/10 p-4">
-          <p className="text-sm text-red-200">
-            This permanently deletes your documents, chats, notes, summaries, quizzes, flashcards, study plans, share links and
-            saved API keys. It cannot be undone. Your sign-in, plan and usage meter stay.
-          </p>
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted">Type {CONFIRM_WORD} to confirm</span>
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="characters" className={input} />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button disabled={typed !== CONFIRM_WORD || busy !== null} className="inline-flex items-center justify-center gap-2 rounded-full bg-red-500 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-red-400 disabled:opacity-40 pointer-coarse:min-h-11">
-              {busy === "delete" ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} Delete everything
-            </button>
-            <button type="button" onClick={() => { setOpen(false); setTyped(""); setError(null); }} className={btnGhost}>Cancel</button>
-          </div>
-        </form>
-      )}
-    </section>
   );
 }
 
