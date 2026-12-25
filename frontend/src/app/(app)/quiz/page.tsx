@@ -1,17 +1,18 @@
 "use client";
 
-import { CheckCircle2, ClipboardCheck, Clock, Loader2, XCircle } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Clock, Loader2, Timer, XCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp, useBackgroundJob } from "@/components/AppContext";
 import { BackgroundHint, btnGhost, btnPrimary, card, choice, tick, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
+import { describeTotal, formatClock, PACE_OPTIONS, secondsLeft, totalSeconds, urgency } from "@/lib/quizTimer";
 import { api, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
 
 // `quiz` is what is being taken or shown; `full` is the whole quiz, which differs when retaking only missed questions.
 type Phase =
   | { kind: "setup" }
-  | { kind: "taking"; quiz: Quiz; full: Quiz; subset: boolean }
-  | { kind: "results"; quiz: Quiz; full: Quiz; subset: boolean; res: QuizSubmitResult };
+  | { kind: "taking"; quiz: Quiz; full: Quiz; subset: boolean; pace: number }
+  | { kind: "results"; quiz: Quiz; full: Quiz; subset: boolean; pace: number; res: QuizSubmitResult };
 
 const TYPES = [
   { value: "mcq", label: "Multiple choice" },
@@ -23,44 +24,47 @@ type QType = (typeof TYPES)[number]["value"];
 export default function QuizPage() {
   const [phase, setPhase] = useState<Phase>({ kind: "setup" });
   const [notice, setNotice] = useState<string | null>(null);
-  const start = useCallback((quiz: Quiz) => { setNotice(null); setPhase({ kind: "taking", quiz, full: quiz, subset: false }); }, []);
-  const openId = useSearchParams().get("id");
+  const start = useCallback((quiz: Quiz, pace = 0) => { setNotice(null); setPhase({ kind: "taking", quiz, full: quiz, subset: false, pace }); }, []);
+  const params = useSearchParams();
+  const openId = params.get("id");
+  const openPace = Math.max(0, Math.min(600, Number(params.get("pace")) || 0));
 
   // /quiz?id=… opens a saved quiz straight away (the background-task tray links here).
   useEffect(() => {
     if (!openId) return;
     let alive = true;
     api<Quiz>(`/quizzes/${encodeURIComponent(openId)}`)
-      .then((q) => { if (alive) { setNotice(null); start(q); } })
+      .then((q) => { if (alive) { setNotice(null); start(q, openPace); } })
       .catch((e) => { if (alive) { setNotice(errorMessage(e)); setPhase({ kind: "setup" }); } })
       .finally(() => { if (alive) window.history.replaceState(null, "", "/quiz"); });
     return () => { alive = false; };
-  }, [openId, start]);
+  }, [openId, openPace, start]);
 
   // key: opening another quiz from the tray while taking one starts it fresh, not at the old question.
-  if (phase.kind === "taking") return <Taking key={`${phase.quiz.id}:${phase.subset}`} quiz={phase.quiz} subset={phase.subset} onDone={(res) => setPhase({ ...phase, kind: "results", res })} onExit={() => setPhase({ kind: "setup" })} />;
+  if (phase.kind === "taking") return <Taking key={`${phase.quiz.id}:${phase.subset}`} quiz={phase.quiz} subset={phase.subset} pace={phase.pace} onDone={(res) => setPhase({ ...phase, kind: "results", res })} onExit={() => setPhase({ kind: "setup" })} />;
   if (phase.kind === "results") {
-    const { quiz, full, subset, res } = phase;
+    const { quiz, full, subset, pace, res } = phase;
     const missed = res.results.filter((r) => r.correct !== true).map((r) => r.question_id);
     return (
       <Results quiz={quiz} res={res}
         onRegraded={(r) => setPhase({ ...phase, res: r })}
-        onRetake={() => setPhase({ kind: "taking", quiz, full, subset })}
+        onRetake={() => setPhase({ kind: "taking", quiz, full, subset, pace })}
         onRetakeMissed={missed.length === 0 ? undefined : () =>
-          setPhase({ kind: "taking", quiz: { ...full, questions: full.questions.filter((q) => missed.includes(q.id)) }, full, subset: true })}
+          setPhase({ kind: "taking", quiz: { ...full, questions: full.questions.filter((q) => missed.includes(q.id)) }, full, subset: true, pace })}
         onNew={() => setPhase({ kind: "setup" })} />
     );
   }
   return <Setup onStart={start} notice={notice} clearNotice={() => setNotice(null)} />;
 }
 
-function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz) => void; notice: string | null; clearNotice: () => void }) {
+function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz, pace: number) => void; notice: string | null; clearNotice: () => void }) {
   const { busy, run } = useBackgroundJob();
   const [docs, setDocs] = useState<string[]>([]);
   const [n, setN] = useState(5);
   const [types, setTypes] = useState<QType[]>(["mcq", "tf"]);
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [level, setLevel] = useState<Level | "">("");
+  const [pace, setPace] = useState("0");
   const [error, setError] = useState<string | null>(null);
   const [past, setPast] = useState<QuizListItem[] | null>(null);
   const [weak, setWeak] = useState<WeakTopic[]>([]);
@@ -82,8 +86,8 @@ function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz) => void; n
         method: "POST",
         body: JSON.stringify({ n_questions: n, types, difficulty, document_ids: docs.length ? docs : null, level: level || null }),
       }),
-      href: (q) => `/quiz?id=${q.id}`,
-      onDone: onStart,
+      href: (q) => `/quiz?id=${q.id}${pace !== "0" ? `&pace=${pace}` : ""}`,
+      onDone: (q) => onStart(q, Number(pace)),
       onError: setError,
     });
   }
@@ -91,7 +95,7 @@ function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz) => void; n
   async function open(id: string) {
     setError(null);
     try {
-      onStart(await api<Quiz>(`/quizzes/${id}`));
+      onStart(await api<Quiz>(`/quizzes/${id}`), Number(pace));
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -111,6 +115,15 @@ function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz) => void; n
           </Field>
           <Field label="Level"><Select value={level} onChange={setLevel} options={LEVEL_OPTIONS} /></Field>
         </div>
+        <Field label="Timer">
+          <Select value={pace} onChange={setPace} options={[...PACE_OPTIONS]} />
+          {pace !== "0" && (
+            <span className="mt-1 block text-xs text-muted">
+              <Timer className="mr-1 inline size-3.5 align-text-bottom" />
+              {describeTotal(Number(pace) * n)} in total. When time runs out, your answers are submitted for you. Also used when you open a past quiz below.
+            </span>
+          )}
+        </Field>
         <fieldset className="flex flex-wrap gap-x-5 gap-y-1">
           <legend className="mb-1 text-sm text-muted">Question types</legend>
           {TYPES.map((t) => (
@@ -161,20 +174,26 @@ function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz) => void; n
   );
 }
 
-function Taking({ quiz, subset, onDone, onExit }: { quiz: Quiz; subset: boolean; onDone: (r: QuizSubmitResult) => void; onExit: () => void }) {
+function Taking({ quiz, subset, pace, onDone, onExit }: { quiz: Quiz; subset: boolean; pace: number; onDone: (r: QuizSubmitResult) => void; onExit: () => void }) {
   const { refreshUsage } = useApp();
   const [i, setI] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const total = totalSeconds(pace, quiz.questions.length);
+  // The deadline is fixed when the quiz opens; the clock is read from it, so it cannot drift or be paused.
+  const [deadline] = useState(() => (total ? Date.now() + total * 1000 : null));
+  const [left, setLeft] = useState<number | null>(total);
+  const timeUp = left === 0;
+  const autoSubmitted = useRef(false);
   const q = quiz.questions[i];
   const last = i === quiz.questions.length - 1;
   const answered = quiz.questions.filter((x) => (answers[x.id] ?? "").trim() !== "").length;
   const set = (v: string) => setAnswers((a) => ({ ...a, [q.id]: v }));
 
-  const submit = useCallback(async () => {
+  const submit = useCallback(async (auto = false) => {
     const unanswered = quiz.questions.length - answered;
-    if (unanswered > 0 && !window.confirm(`${unanswered} question${unanswered > 1 ? "s are" : " is"} unanswered and will be marked wrong. Submit anyway?`)) return;
+    if (!auto && unanswered > 0 && !window.confirm(`${unanswered} question${unanswered > 1 ? "s are" : " is"} unanswered and will be marked wrong. Submit anyway?`)) return;
     setBusy(true);
     setError(null);
     try {
@@ -193,6 +212,21 @@ function Taking({ quiz, subset, onDone, onExit }: { quiz: Quiz; subset: boolean;
     }
   }, [quiz, subset, answers, answered, onDone, refreshUsage]);
 
+  useEffect(() => {
+    if (deadline === null) return;
+    const tick = () => setLeft(secondsLeft(deadline, Date.now()));
+    tick();
+    const t = setInterval(tick, 500);
+    return () => clearInterval(t);
+  }, [deadline]);
+
+  // Time is up: submit what is there, once. If that fails the student sees the error and can press Submit.
+  useEffect(() => {
+    if (!timeUp || autoSubmitted.current) return;
+    autoSubmitted.current = true;
+    void submit(true);
+  }, [timeUp, submit]);
+
   if (!q) return <Page title={quiz.title}><p className="text-muted">This quiz has no questions.</p><button onClick={onExit} className={`${btnGhost} mt-4`}>Back</button></Page>;
 
   const optionBtn = (selected: boolean) =>
@@ -200,6 +234,25 @@ function Taking({ quiz, subset, onDone, onExit }: { quiz: Quiz; subset: boolean;
 
   return (
     <Page title={quiz.title} action={<button onClick={onExit} className={btnGhost}>Exit</button>}>
+      {total !== null && left !== null && (() => {
+        const u = urgency(left, total);
+        const tone = u === "critical" ? "border-red-500/60 bg-red-500/10 text-red-200" : u === "low" ? "border-amber-500/50 bg-amber-500/10 text-amber-200" : "border-line text-muted";
+        return (
+          <div className="sticky top-0 z-10 -mx-1 mb-4">
+            <p role="timer" aria-label="Time left" className={`flex items-center justify-between rounded-xl border bg-black/90 px-4 py-2 text-sm backdrop-blur ${tone}`}>
+              <span className="flex items-center gap-2"><Timer className="size-4" /> Time left</span>
+              <span className="font-mono text-base tabular-nums">{formatClock(left)}</span>
+            </p>
+            <p role="status" className="sr-only">{timeUp ? "Time is up. Submitting your answers." : u === "low" ? "Less than a minute left." : ""}</p>
+          </div>
+        );
+      })()}
+      {timeUp && (
+        <p role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <span>{busy ? "Time is up. Your answers are being submitted." : "Time is up. Your answers have not been submitted yet."}</span>
+          {!busy && <button onClick={() => submit(true)} className={btnGhost}>Submit now</button>}
+        </p>
+      )}
       <div className="mb-2 flex justify-between text-sm text-muted">
         <span>Question {i + 1} of {quiz.questions.length}</span><span>{answered} answered</span>
       </div>
@@ -230,7 +283,7 @@ function Taking({ quiz, subset, onDone, onExit }: { quiz: Quiz; subset: boolean;
       <div className="mt-8 flex justify-between">
         <button onClick={() => setI(i - 1)} disabled={i === 0 || busy} className={btnGhost}>Previous</button>
         {last ? (
-          <button onClick={submit} disabled={busy} className={btnPrimary}>{busy && <Loader2 className="size-4 animate-spin" />}{busy ? "Grading…" : "Submit"}</button>
+          <button onClick={() => submit()} disabled={busy} className={btnPrimary}>{busy && <Loader2 className="size-4 animate-spin" />}{busy ? "Grading…" : "Submit"}</button>
         ) : (
           <button onClick={() => setI(i + 1)} className={btnPrimary}>Next</button>
         )}
