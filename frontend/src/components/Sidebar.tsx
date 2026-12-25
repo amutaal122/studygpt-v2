@@ -1,6 +1,7 @@
 "use client";
 
 import { BarChart3, BookMarked, CalendarCheck, ClipboardCheck, Compass, FileText, Highlighter, KeyRound, Layers, LogOut, MessageSquare, NotebookPen, PanelLeft, Search, Timer, TrendingUp, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -102,7 +103,9 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
   return (
     <div className="flex h-full w-72 flex-col border-r border-line bg-black">
       <div className="flex items-center justify-between px-5 py-4">
-        <Link href="/" onClick={onNavigate} className="text-2xl font-semibold tracking-tight pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">StudyGPT</Link>
+        <Link href="/" onClick={onNavigate} className="flex items-center gap-2 text-2xl font-semibold tracking-tight pointer-coarse:min-h-11">
+          <Image src="/logo-mark.png" alt="" width={32} height={32} unoptimized /> StudyGPT
+        </Link>
         <button onClick={onToggle} aria-label="Close sidebar" className="rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white pointer-coarse:p-3">
           <PanelLeft className="size-5" />
         </button>
