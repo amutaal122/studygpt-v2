@@ -3,8 +3,11 @@
 Events yielded (name, data): meta, token*, done | error. Order: meta first, then tokens, then (checking,) done or error.
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import anyio
@@ -13,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.chat import language
+from app.chat import language, study_gate
 from app.chat.checker import verify
 from app.chat.prompt import BUSY, GREETING_REPLY, NOT_FOUND, build_messages, canonical_citations, check_citations
 from app.chat.scope import is_greeting
@@ -25,7 +28,7 @@ from app.levels import AnswerMode, Level
 from app.llm.base import AllProvidersUnavailable, ProviderError, Usage
 from app.llm.complete import Completion
 from app.llm.router import LLMRouter, Started
-from app.models import Conversation, Document, Message
+from app.models import Conversation, Document, Message, UsageLedger
 from app.retrieval import Hit, SearchResult, hybrid_search
 
 log = logging.getLogger("studygpt.chat")
@@ -79,7 +82,7 @@ async def start_conversation(maker: async_sessionmaker[AsyncSession], user_id: s
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
             rows = (await s.execute(
                 select(Message.role, Message.content)
-                .where(Message.conversation_id == conv.id, Message.kind != "error")
+                .where(Message.conversation_id == conv.id, Message.kind.not_in(("error", "off_topic")))
                 .order_by(Message.created_at.desc()).limit(history_n)
             )).all()
             history = [(r, c) for r, c in reversed(rows)]
@@ -98,6 +101,40 @@ async def _has_ready_docs(s: AsyncSession, user_id: str) -> bool:
     n = (await s.execute(select(func.count(Document.id)).where(
         Document.user_id == user_id, Document.status == "ready"))).scalar_one()
     return n > 0
+
+
+PAUSE_AFTER = 10  # off-topic messages in one day
+PAUSE_FOR = timedelta(minutes=30)
+
+
+async def _paused(s: AsyncSession, user_id: str) -> bool:
+    """Counted in the usage ledger, so deleting a conversation does not reset it."""
+    now = datetime.now(timezone.utc)
+    count, last = (await s.execute(select(func.count(UsageLedger.id), func.max(UsageLedger.created_at)).where(
+        UsageLedger.user_id == user_id, UsageLedger.feature == "off_topic",
+        UsageLedger.created_at >= now.replace(hour=0, minute=0, second=0, microsecond=0)))).one()
+    if count < PAUSE_AFTER:
+        return False
+    return now - (last if last.tzinfo else last.replace(tzinfo=timezone.utc)) < PAUSE_FOR
+
+
+async def _mark_off_topic(s: AsyncSession, conversation_id: str, content: str) -> None:
+    """Keep a refused message out of what later turns are answered from."""
+    mid = (await s.execute(select(Message.id).where(
+        Message.conversation_id == conversation_id, Message.role == "user", Message.content == content)
+        .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
+    if mid:
+        await s.execute(update(Message).where(Message.id == mid).values(kind="off_topic"))
+        await s.commit()
+
+
+@dataclass
+class _Found:
+    mode: str
+    hits: list = field(default_factory=list)
+    top: float | None = None
+    lib_hits: list = field(default_factory=list)
+    refusal: str | None = None  # set when there is nothing to answer from
 
 
 async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, conversation_id: str,
@@ -128,42 +165,83 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 yield ev
             return
 
-        # 2) Mode: ground in the student's documents when they have any (or chose some), else general study help.
-        mode = req.grounding
-        if mode == "auto":
-            mode = "sources" if (req.document_ids or await _has_ready_docs(s, user_id)) else "general"
+        # 2) Find what to answer from, while a separate model checks that this is a study message.
+        async def retrieve() -> _Found:
+            mode = req.grounding
+            if mode == "auto":  # ground in the student's documents when they have any (or chose some)
+                mode = "sources" if (req.document_ids or await _has_ready_docs(s, user_id)) else "general"
 
-        hits: list[Hit] = []
-        top: float | None = None
-        lib_hits: list[Hit] = []
-        lib_top: float | None = None
-        if req.use_library and req.grounding != "general":
-            lib = await library_search(s, req.message, embedder, limit=LIBRARY_TOP_K)
-            if not retrieval_is_weak(lib, settings.chat_min_similarity):
-                lib_hits, lib_top = lib.hits, lib.top_similarity
-                if mode == "general":
-                    mode = "sources"  # no documents of their own, but the library has a real answer
-        if mode == "sources":
-            has_docs = await _has_ready_docs(s, user_id)
-            if not has_docs and not lib_hits:
-                await record_usage(s, user_id, "chat", embedder.name, 0, 0)
-                async for ev in canned(NO_DOCS, "refusal", mode, [], None):
+            hits: list[Hit] = []
+            top: float | None = None
+            lib_hits: list[Hit] = []
+            lib_top: float | None = None
+            if req.use_library and req.grounding != "general":
+                lib = await library_search(s, req.message, embedder, limit=LIBRARY_TOP_K)
+                if not retrieval_is_weak(lib, settings.chat_min_similarity):
+                    lib_hits, lib_top = lib.hits, lib.top_similarity
+                    if mode == "general":
+                        mode = "sources"  # no documents of their own, but the library has a real answer
+            if mode == "sources":
+                has_docs = await _has_ready_docs(s, user_id)
+                if not has_docs and not lib_hits:
+                    return _Found(mode, refusal=NO_DOCS)
+                if has_docs:
+                    result = await hybrid_search(s, user_id, req.message, embedder, document_ids=req.document_ids,
+                                                 limit=settings.chat_top_k)
+                    hits, top = result.hits, result.top_similarity
+                    if retrieval_is_weak(result, settings.chat_min_similarity):
+                        if not lib_hits:
+                            return _Found(mode, hits, top,
+                                          refusal=language.NOT_FOUND.get(language.detect(req.message) or "", NOT_FOUND))
+                        hits, top = [], None  # weak in their documents: answer from the library alone
+                if lib_hits:
+                    hits = hits + lib_hits
+                    top = top if top is not None else lib_top
+            return _Found(mode, hits, top, lib_hits)
+
+        checks: list[Completion] = []
+
+        async def check() -> str | None:
+            if not settings.study_only:
+                return None
+            try:
+                return await study_gate.classify(router, req.message, history, checks)
+            except study_gate.GateUnavailable:
+                return "unavailable"
+
+        label, found = await asyncio.gather(check(), retrieve())
+        for c in checks:
+            await record_usage(s, user_id, "gate", c.model, c.usage.tokens_in, c.usage.tokens_out)
+
+        if label == "unavailable":  # never answer a message nobody could check
+            yield meta("none", [], None)
+            mid = await save(study_gate.UNAVAILABLE, "error", [], None, 0, 0)
+            yield "error", {"code": "gate_unavailable", "message": study_gate.UNAVAILABLE, "message_id": mid}
+            return
+        if label is not None:
+            reply = kind = None
+            if label == "needs_help":  # comes first: a pause must never stand between a student and this
+                reply, kind = study_gate.NEEDS_HELP, "needs_help"
+            else:
+                paused = await _paused(s, user_id)
+                if label == "off_topic":
+                    await _mark_off_topic(s, conversation_id, req.message)
+                if paused:
+                    reply, kind = study_gate.PAUSED, "off_topic" if label == "off_topic" else "paused"
+                elif label == "off_topic":
+                    await record_usage(s, user_id, "off_topic", checks[-1].model, 0, 0)
+                    reply, kind = study_gate.OFF_TOPIC, "off_topic"
+            if reply:
+                async for ev in canned(study_gate.in_language(reply, req.message), kind, "none", [], None):
                     yield ev
                 return
-            if has_docs:
-                result = await hybrid_search(s, user_id, req.message, embedder, document_ids=req.document_ids,
-                                             limit=settings.chat_top_k)
-                hits, top = result.hits, result.top_similarity
-                if retrieval_is_weak(result, settings.chat_min_similarity):
-                    if not lib_hits:
-                        await record_usage(s, user_id, "chat", embedder.name, 0, 0)  # still counts toward the daily cap
-                        async for ev in canned(language.NOT_FOUND.get(language.detect(req.message) or "", NOT_FOUND), "refusal", mode, hits, top):
-                            yield ev
-                        return
-                    hits, top = [], None  # weak in their documents: answer from the library alone
-            if lib_hits:
-                hits = hits + lib_hits
-                top = top if top is not None else lib_top
+
+        mode, hits, top, lib_hits = found.mode, found.hits, found.top, found.lib_hits
+        if found.refusal:
+            await record_usage(s, user_id, "chat", embedder.name, 0, 0)  # still counts toward the daily cap
+            async for ev in canned(found.refusal, "refusal", mode, hits, top):
+                yield ev
+            return
 
         # 3) Grounded (or general) answer from the free-provider router.
         messages = build_messages(req.message, hits, history, use_sources=(mode == "sources"), level=req.level,

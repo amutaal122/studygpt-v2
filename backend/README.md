@@ -20,6 +20,14 @@ needed. It checks a minute after startup and then every 30 minutes, and refreshe
 old, so it catches up after the computer was off. A source that fails keeps its previous copy and is tried again in the
 next daily refresh. Turn it off with `STUDYGPT_LIBRARY_DAILY_REFRESH=false`.
 
+## Study questions only
+
+Before chat answers, a separate model sorts the message into study, off-topic or needs help (`app/chat/study_gate.py`).
+Off-topic messages get a fixed reply and no answer model is called; if the check fails, nothing is answered. Ten
+off-topic messages in a day pause chat for 30 minutes. A call for help always gets the help reply. The notes assistant
+is checked too when it would write something new. `STUDYGPT_STUDY_ONLY=false` turns it off.
+Measure it with `python -m evals.study_eval` (uses the LLM quota).
+
 ## Students only
 
 Set `STUDYGPT_STUDENTS_ONLY=true` to let in only school addresses (`.edu`, `.edu.xx`, `.ac.xx`) plus the

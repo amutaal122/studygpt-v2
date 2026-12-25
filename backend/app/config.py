@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     ocr_page_timeout_s: float = 90.0
 
     # Chat behaviour
+    # A separate model checks that each message is about studying before anything is answered (app/chat/study_gate.py).
+    study_only: bool = True
     chat_top_k: int = 6
     chat_history_messages: int = 6
     chat_max_tokens: int = 1024

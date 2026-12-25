@@ -11,6 +11,8 @@ from app.llm.complete import complete
 from app.llm.router import LLMRouter
 from app.models import Note, User
 from app.notes.assist import Action, build_messages
+from app.chat import study_gate
+from app.config import Settings, get_settings
 from app.routers.chat import get_llm_router
 
 router = APIRouter(prefix="/notes", tags=["notes"])
@@ -151,11 +153,32 @@ async def delete_note(note_id: str, user: User = Depends(get_current_user), sess
     await session.commit()
 
 
+async def _require_study(session: AsyncSession, user: User, llm: LLMRouter, req: AssistRequest) -> None:
+    calls: list = []
+    message = f"In my study notes, {req.action} this: {req.text}"
+    if req.instruction:
+        message += f"\nAlso: {req.instruction}"
+    try:
+        label = await study_gate.classify(llm, message, [], calls)
+    except study_gate.GateUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, study_gate.UNAVAILABLE)
+    finally:
+        for c in calls:
+            await record_usage(session, user.id, "gate", c.model, c.usage.tokens_in, c.usage.tokens_out)
+    if label != "study":
+        texts = study_gate.NEEDS_HELP if label == "needs_help" else study_gate.OFF_TOPIC
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, study_gate.in_language(texts, req.text))
+
+
 @router.post("/{note_id}/assist")
 async def assist(note_id: str, req: AssistRequest, user: User = Depends(require_feature("chat")),
-                 session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+                 session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router),
+                 settings: Settings = Depends(get_settings)):
     """Suggest new text for a selection of the note. Nothing is saved: the student accepts or dismisses it."""
     await _own(session, user, note_id)
+    # only these can produce something new; the others just tidy what the student already wrote
+    if settings.study_only and (req.action in ("expand", "explain") or req.instruction):
+        await _require_study(session, user, llm, req)
     try:
         c = await complete(llm, build_messages(req.action, req.text, req.instruction, user.level),
                            max_tokens=1400, temperature=0.3)
