@@ -87,7 +87,7 @@ async def stats(user: User = Depends(get_current_user), session: AsyncSession = 
         .where(StudySession.user_id == user.id, StudySession.started_at >= week_start)
         .group_by(StudySession.activity_type)
     )).all()
-    by_activity = {row[0]: round(int(row[1]) / 60) for row in by_activity_rows}
+    by_activity = {row[0]: round(int(row[1]) / 60, 1) for row in by_activity_rows}
 
     # Daily breakdown last 7 days
     daily_rows = dict((await session.execute(
@@ -96,13 +96,13 @@ async def stats(user: User = Depends(get_current_user), session: AsyncSession = 
         .group_by(day_col)
     )).all())
     daily_breakdown = [
-        {"date": (today - timedelta(days=i)).isoformat(), "minutes": round(int(daily_rows.get(today - timedelta(days=i), 0)) / 60)}
+        {"date": (today - timedelta(days=i)).isoformat(), "minutes": round(int(daily_rows.get(today - timedelta(days=i), 0)) / 60, 1)}
         for i in range(6, -1, -1)
     ]
 
     return {
-        "today_minutes": round(int(today_secs) / 60),
-        "week_minutes": round(int(week_secs) / 60),
+        "today_minutes": round(int(today_secs) / 60, 1),
+        "week_minutes": round(int(week_secs) / 60, 1),
         "streak_days": streak,
         "by_activity": by_activity,
         "daily_breakdown": daily_breakdown,

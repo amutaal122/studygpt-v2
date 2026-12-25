@@ -82,3 +82,21 @@ async def test_auth_required(pg_sessionmaker, tmp_path):
             })).status_code == 401
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_short_session_is_not_rounded_away(pg_sessionmaker, tmp_path):
+    now = datetime.now(timezone.utc)
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, []) as c:
+            r = await c.post("/study-sessions", headers=hdr(), json={
+                "activity_type": "flashcards",
+                "started_at": _ts(now - timedelta(seconds=30)),
+                "duration_seconds": 30,
+            })
+            assert r.status_code == 201
+            stats = (await c.get("/study-sessions/stats", headers=hdr())).json()
+            assert stats["today_minutes"] == 0.5
+            assert stats["by_activity"]["flashcards"] == 0.5
+            assert stats["daily_breakdown"][-1]["minutes"] == 0.5
+    finally:
+        app.dependency_overrides.clear()

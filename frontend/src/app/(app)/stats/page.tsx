@@ -23,6 +23,13 @@ function dayLabel(iso: string) {
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
 }
 
+function fmtMin(m: number): string {
+  if (m <= 0) return "0m";
+  if (m < 1) return "<1m";
+  if (m >= 60) return `${Math.floor(m / 60)}h ${Math.round(m % 60)}m`;
+  return `${Number(m.toFixed(1))}m`;
+}
+
 export default function StatsPage() {
   const [stats, setStats] = useState<StudyStats | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,11 +54,11 @@ export default function StatsPage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <div className={card}>
           <p className="flex items-center gap-2 text-sm text-muted"><Clock className="size-4" /> Today</p>
-          <p className="mt-1 text-3xl font-semibold">{stats.today_minutes} <span className="text-base font-normal text-muted">min</span></p>
+          <p className="mt-1 text-3xl font-semibold">{fmtMin(stats.today_minutes)}</p>
         </div>
         <div className={card}>
           <p className="flex items-center gap-2 text-sm text-muted"><CalendarDays className="size-4" /> This week</p>
-          <p className="mt-1 text-3xl font-semibold">{stats.week_minutes} <span className="text-base font-normal text-muted">min</span></p>
+          <p className="mt-1 text-3xl font-semibold">{fmtMin(stats.week_minutes)}</p>
         </div>
         <div className={card}>
           <p className="flex items-center gap-2 text-sm text-muted"><Flame className={`size-4 ${stats.streak_days > 0 ? "text-orange-400" : ""}`} /> Streak</p>
@@ -70,7 +77,7 @@ export default function StatsPage() {
               <div key={type}>
                 <div className="mb-1 flex items-center justify-between text-sm">
                   <span>{ACTIVITY_LABELS[type] ?? type}</span>
-                  <span className="text-muted">{minutes} min</span>
+                  <span className="text-muted">{fmtMin(minutes)}</span>
                 </div>
                 <div className="h-3 w-full rounded-full bg-surface">
                   <div
@@ -90,7 +97,7 @@ export default function StatsPage() {
         <div className="flex items-end justify-between gap-2" style={{ height: 160 }}>
           {stats.daily_breakdown.map((d) => (
             <div key={d.date} className="flex flex-1 flex-col items-center gap-1">
-              <span className="text-xs text-muted">{d.minutes > 0 ? `${d.minutes}m` : ""}</span>
+              <span className="text-xs text-muted">{d.minutes > 0 ? fmtMin(d.minutes) : ""}</span>
               <div
                 className="w-full rounded-t bg-violet-500"
                 style={{ height: dailyMax > 0 ? Math.max(4, (d.minutes / dailyMax) * 140) : 4 }}
