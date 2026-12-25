@@ -1,9 +1,13 @@
 "use client";
 
-import { Pause, Play, RotateCcw } from "lucide-react";
+import { Bell, BellOff, Pause, Play, RotateCcw, Timer } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { btnPrimary, btnGhost, card, ErrorBox, errorMessage, Page } from "@/components/ui";
-import { api, type FocusSession, type FocusStats, type PlanDay, type Plan } from "@/lib/api";
+import { api, logStudySession, type FocusSession, type FocusStats, type PlanDay, type Plan } from "@/lib/api";
+import {
+  DEFAULT_CONFIG, fmt, initialState, nextPhase, notify, phaseLabel, phaseMinutes,
+  requestNotificationPermission, type PomodoroConfig, type PomodoroState,
+} from "@/lib/pomodoro";
 
 const PRESETS = [
   { label: "25 min", minutes: 25 },
@@ -11,28 +15,36 @@ const PRESETS = [
   { label: "90 min", minutes: 90 },
 ];
 
-const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
+type Mode = "single" | "pomodoro";
+
 export default function FocusPage() {
+  const [mode, setMode] = useState<Mode>("single");
+
+  // single timer
   const [preset, setPreset] = useState(0);
-  const [secondsLeft, setSecondsLeft] = useState(PRESETS[0].minutes * 60);
-  const [running, setRunning] = useState(false);
-  const [done, setDone] = useState(false);
+  const [singleSeconds, setSingleSeconds] = useState(PRESETS[0].minutes * 60);
+  const [singleRunning, setSingleRunning] = useState(false);
+  const [singleDone, setSingleDone] = useState(false);
+
+  // pomodoro
+  const [config] = useState<PomodoroConfig>(DEFAULT_CONFIG);
+  const [pomo, setPomo] = useState<PomodoroState>(initialState());
+
+  // shared
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<FocusStats | null>(null);
   const [history, setHistory] = useState<FocusSession[] | null>(null);
   const [todayTasks, setTodayTasks] = useState<PlanDay | null>(null);
   const [planId, setPlanId] = useState<string | null>(null);
+  const [notificationsOn, setNotificationsOn] = useState(() => typeof Notification !== "undefined" && Notification.permission === "granted");
   const startedAt = useRef<number>(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const totalMinutes = PRESETS[preset].minutes;
 
-  // Load stats, history, and today's plan tasks
   useEffect(() => {
     api<FocusStats>("/focus/stats").then(setStats).catch(() => {});
     api<FocusSession[]>("/focus/history").then(setHistory).catch(() => {});
-    // Find today's plan tasks from the first active plan
     api<Plan[]>("/plans").then((plans) => {
       for (const p of plans) {
         if (p.days_left > 0) {
@@ -46,67 +58,187 @@ export default function FocusPage() {
     }).catch(() => {});
   }, []);
 
-  const stop = useCallback(() => {
+  const clearTimer = useCallback(() => {
     if (intervalRef.current) clearInterval(intervalRef.current);
     intervalRef.current = null;
-    setRunning(false);
   }, []);
 
-  const start = useCallback(() => {
-    if (done) return;
+  useEffect(() => () => clearTimer(), [clearTimer]);
+
+  const refreshStats = useCallback(() => {
+    api<FocusStats>("/focus/stats").then(setStats).catch(() => {});
+    api<FocusSession[]>("/focus/history").then(setHistory).catch(() => {});
+  }, []);
+
+  const logSession = useCallback((minutes: number, label: string) => {
+    api<FocusSession>("/focus", {
+      method: "POST",
+      body: JSON.stringify({ minutes, label, plan_id: planId, task_id: null }),
+    }).then(() => { logStudySession("focus", minutes * 60, { label }); refreshStats(); }).catch((e) => setError(errorMessage(e)));
+  }, [planId, refreshStats]);
+
+  // ---- single timer ----
+  const singleStart = useCallback(() => {
+    if (singleDone) return;
     startedAt.current = Date.now();
-    setRunning(true);
+    setSingleRunning(true);
     setError(null);
     intervalRef.current = setInterval(() => {
-      setSecondsLeft((prev) => {
+      setSingleSeconds((prev) => {
         if (prev <= 1) {
-          if (intervalRef.current) clearInterval(intervalRef.current);
-          intervalRef.current = null;
-          setRunning(false);
-          setDone(true);
+          clearTimer();
+          setSingleRunning(false);
+          setSingleDone(true);
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
-  }, [done]);
+  }, [singleDone, clearTimer]);
 
-  const reset = useCallback(() => {
-    stop();
-    setDone(false);
-    setSecondsLeft(PRESETS[preset].minutes * 60);
-  }, [stop, preset]);
+  const singleStop = useCallback(() => { clearTimer(); setSingleRunning(false); }, [clearTimer]);
 
-  // Log completed session
+  const singleReset = useCallback(() => {
+    singleStop();
+    setSingleDone(false);
+    setSingleSeconds(PRESETS[preset].minutes * 60);
+  }, [singleStop, preset]);
+
   useEffect(() => {
-    if (!done) return;
+    if (!singleDone) return;
     const elapsed = Math.round((Date.now() - startedAt.current) / 60000);
-    const minutes = Math.max(1, Math.min(elapsed, totalMinutes));
-    api<FocusSession>("/focus", {
-      method: "POST",
-      body: JSON.stringify({ minutes, label: `${totalMinutes}-min focus`, plan_id: planId, task_id: null }),
-    }).then(() => {
-      api<FocusStats>("/focus/stats").then(setStats).catch(() => {});
-      api<FocusSession[]>("/focus/history").then(setHistory).catch(() => {});
-    }).catch((e) => setError(errorMessage(e)));
-  }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
+    const minutes = Math.max(1, Math.min(elapsed, PRESETS[preset].minutes));
+    logSession(minutes, `${PRESETS[preset].minutes}-min focus`);
+    notify("Focus session complete!", `You focused for ${plural(minutes, "minute")}.`);
+  }, [singleDone]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pct = ((totalMinutes * 60 - secondsLeft) / (totalMinutes * 60)) * 100;
+  // ---- pomodoro ----
+  const startPomoInterval = useCallback(() => {
+    intervalRef.current = setInterval(() => {
+      setPomo((prev) => {
+        if (prev.secondsLeft <= 1) {
+          clearTimer();
+          const next = nextPhase(prev, config);
+          if (prev.phase === "work") {
+            const elapsed = Math.round((Date.now() - startedAt.current) / 60000);
+            logSession(Math.max(1, Math.min(elapsed, config.workMinutes)), `Pomodoro #${prev.round}`);
+            if (next.done) {
+              notify("Pomodoro complete! 🎉", `All ${config.roundsBeforeLongBreak} rounds done.`);
+            } else {
+              notify("Break time! ☕", `${phaseLabel(next.phase)}: ${phaseMinutes(next.phase, config)} minutes.`);
+            }
+          } else {
+            notify("Back to work! 💪", `Round ${next.round} of ${config.roundsBeforeLongBreak}`);
+          }
+          startedAt.current = Date.now();
+          return next;
+        }
+        return { ...prev, secondsLeft: prev.secondsLeft - 1 };
+      });
+    }, 1000);
+  }, [clearTimer, config, logSession]);
+
+  const pomoStart = useCallback(() => {
+    startedAt.current = Date.now();
+    setPomo((p) => ({ ...p, running: true }));
+    setError(null);
+    startPomoInterval();
+  }, [startPomoInterval]);
+
+  const pomoStop = useCallback(() => { clearTimer(); setPomo((p) => ({ ...p, running: false })); }, [clearTimer]);
+
+  const pomoReset = useCallback(() => { clearTimer(); setPomo(initialState(config)); }, [clearTimer, config]);
+
+  // Auto-start the next phase after 2 seconds
+  useEffect(() => {
+    if (mode !== "pomodoro" || pomo.done || pomo.running) return;
+    const full = phaseMinutes(pomo.phase, config) * 60;
+    if (pomo.secondsLeft !== full) return; // only auto-start at the beginning of a fresh phase
+    // Don't auto-start the very first work phase (round 1, work, not running)
+    if (pomo.phase === "work" && pomo.round === 1) return;
+    const t = setTimeout(() => {
+      startedAt.current = Date.now();
+      setPomo((p) => ({ ...p, running: true }));
+      startPomoInterval();
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [mode, pomo.phase, pomo.done, pomo.running, pomo.secondsLeft, pomo.round, config, startPomoInterval]);
+
+  const switchMode = (m: Mode) => {
+    clearTimer();
+    setSingleRunning(false); setSingleDone(false); setSingleSeconds(PRESETS[preset].minutes * 60);
+    setPomo(initialState(config));
+    setMode(m);
+  };
+
+  const handleNotifications = async () => {
+    const ok = await requestNotificationPermission();
+    setNotificationsOn(ok);
+  };
+
+  // Warn before leaving while timer is running
+  useEffect(() => {
+    const active = singleRunning || pomo.running;
+    if (!active) return;
+    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [singleRunning, pomo.running]);
+
+  // derived
+  const isRunning = mode === "single" ? singleRunning : pomo.running;
+  const isDone = mode === "single" ? singleDone : pomo.done;
+  const secondsLeft = mode === "single" ? singleSeconds : pomo.secondsLeft;
+  const totalSeconds = mode === "single" ? PRESETS[preset].minutes * 60 : phaseMinutes(pomo.phase, config) * 60;
+  const pct = ((totalSeconds - secondsLeft) / totalSeconds) * 100;
   const radius = 120;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - pct / 100);
+  const ringColor = mode === "pomodoro"
+    ? pomo.phase === "work" ? "stroke-white" : pomo.phase === "break" ? "stroke-green-400" : "stroke-blue-400"
+    : "stroke-white";
 
   return (
     <Page title="Focus timer">
       {error && <ErrorBox>{error}</ErrorBox>}
+
+      {/* Mode toggle */}
+      <div className="mb-6 flex items-center justify-center gap-2">
+        <button onClick={() => switchMode("single")}
+          className={`rounded-full px-4 py-1.5 text-sm font-medium transition pointer-coarse:min-h-11 ${mode === "single" ? "bg-white text-black" : "bg-white/10 hover:bg-white/20"}`}>
+          <Timer className="mr-1 inline size-3.5" /> Single
+        </button>
+        <button onClick={() => switchMode("pomodoro")}
+          className={`rounded-full px-4 py-1.5 text-sm font-medium transition pointer-coarse:min-h-11 ${mode === "pomodoro" ? "bg-white text-black" : "bg-white/10 hover:bg-white/20"}`}>
+          🍅 Pomodoro
+        </button>
+        <button onClick={handleNotifications} title={notificationsOn ? "Notifications on" : "Enable notifications"}
+          className="rounded-full p-2 text-muted hover:bg-white/10 hover:text-white pointer-coarse:p-3">
+          {notificationsOn ? <Bell className="size-4 text-green-400" /> : <BellOff className="size-4" />}
+        </button>
+      </div>
+
       <div className="flex flex-col items-center gap-6">
-        {/* Preset selector */}
-        {!running && !done && (
+        {/* Preset selector — single mode only */}
+        {mode === "single" && !isRunning && !isDone && (
           <div className="flex gap-2">
             {PRESETS.map((p, i) => (
-              <button key={p.minutes} onClick={() => { setPreset(i); setSecondsLeft(p.minutes * 60); }}
+              <button key={p.minutes} onClick={() => { setPreset(i); setSingleSeconds(p.minutes * 60); }}
                 className={`rounded-full px-4 py-1.5 text-sm font-medium transition pointer-coarse:min-h-11 ${i === preset ? "bg-white text-black" : "bg-white/10 hover:bg-white/20"}`}>{p.label}</button>
             ))}
+          </div>
+        )}
+
+        {/* Pomodoro phase indicator */}
+        {mode === "pomodoro" && !isDone && (
+          <div className="text-center">
+            <p className={`text-sm font-medium uppercase tracking-wide ${pomo.phase === "work" ? "text-white" : "text-green-400"}`}>
+              {phaseLabel(pomo.phase)}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              Round {pomo.round} of {pomo.totalRounds}
+              {pomo.phase !== "work" && " · next up: work"}
+            </p>
           </div>
         )}
 
@@ -114,27 +246,39 @@ export default function FocusPage() {
         <div className="relative flex items-center justify-center">
           <svg width="280" height="280" className="-rotate-90">
             <circle cx="140" cy="140" r={radius} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="8" />
-            <circle cx="140" cy="140" r={radius} fill="none" stroke="white" strokeWidth="8"
+            <circle cx="140" cy="140" r={radius} fill="none" strokeWidth="8"
               strokeDasharray={circumference} strokeDashoffset={dashOffset} strokeLinecap="round"
-              className="transition-[stroke-dashoffset] duration-1000 ease-linear" />
+              className={`transition-[stroke-dashoffset] duration-1000 ease-linear ${ringColor}`} />
           </svg>
           <span className="absolute text-5xl font-light tabular-nums">{fmt(secondsLeft)}</span>
         </div>
 
         {/* Controls */}
         <div className="flex gap-3">
-          {!running && !done && (
-            <button onClick={start} className={btnPrimary}><Play className="size-4" /> Start</button>
+          {!isRunning && !isDone && (
+            <button onClick={mode === "single" ? singleStart : pomoStart} className={btnPrimary}>
+              <Play className="size-4" /> Start
+            </button>
           )}
-          {running && (
-            <button onClick={stop} className={btnPrimary}><Pause className="size-4" /> Pause</button>
+          {isRunning && (
+            <button onClick={mode === "single" ? singleStop : pomoStop} className={btnPrimary}>
+              <Pause className="size-4" /> Pause
+            </button>
           )}
-          {(running || done) && (
-            <button onClick={reset} className={btnGhost}><RotateCcw className="size-4" /> Reset</button>
+          {(isRunning || isDone) && (
+            <button onClick={mode === "single" ? singleReset : pomoReset} className={btnGhost}>
+              <RotateCcw className="size-4" /> Reset
+            </button>
           )}
         </div>
 
-        {done && <p className="text-lg font-medium text-green-400">Session complete! Well done.</p>}
+        {singleDone && mode === "single" && <p className="text-lg font-medium text-green-400">Session complete! Well done.</p>}
+        {pomo.done && mode === "pomodoro" && (
+          <div className="text-center">
+            <p className="text-lg font-medium text-green-400">🍅 All {config.roundsBeforeLongBreak} rounds complete!</p>
+            <p className="text-sm text-muted">You focused for {config.roundsBeforeLongBreak * config.workMinutes} minutes total.</p>
+          </div>
+        )}
       </div>
 
       {/* Today's plan tasks */}

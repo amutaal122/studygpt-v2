@@ -7,8 +7,29 @@ cp .env.example .env                   # set STUDYGPT_JWT_SECRET
 alembic upgrade head                   # create schema
 uvicorn app.main:app --reload          # API
 celery -A app.tasks worker --pool=solo -l info   # ingestion worker (solo pool on Windows)
+                                       # low on memory? STUDYGPT_INGESTION_MODE=inline needs no worker
+docker compose --profile library up -d --build   # from repo root: refreshes the shared library daily at 02:00 UTC
+python -m app.library.refresh          # or refresh it once, now
 pytest                                 # unit + integration (integration auto-skips without Postgres/Redis)
 ```
+
+## Daily library refresh
+
+With `STUDYGPT_INGESTION_MODE=inline` the API refreshes the shared library itself, so the `library` profile above is not
+needed. It checks a minute after startup and then every 30 minutes, and refreshes when the last one is over 24 hours
+old, so it catches up after the computer was off. A source that fails keeps its previous copy and is tried again in the
+next daily refresh. Turn it off with `STUDYGPT_LIBRARY_DAILY_REFRESH=false`.
+
+## Students only
+
+Set `STUDYGPT_STUDENTS_ONLY=true` to let in only school addresses (`.edu`, `.edu.xx`, `.ac.xx`) plus the
+comma-separated `STUDYGPT_STUDENT_DOMAINS` and `STUDYGPT_STUDENT_EMAILS`. Add your own address first. An address
+proves access to a school mailbox, not enrolment.
+
+## Answer checker
+
+A second model re-reads the cited sources after each cited answer (`STUDYGPT_CHAT_CHECKER_ENABLED`, on by default) and
+costs one to three extra calls. Re-run `python -m evals.checker_eval` after changing a model or a prompt.
 
 Integration tests use a throwaway `studygpt_test` database, never the dev one.
 

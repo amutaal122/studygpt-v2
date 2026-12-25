@@ -1,52 +1,23 @@
 "use client";
 
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { lazy, Suspense } from "react";
 import type { Source } from "@/lib/api";
 
-// Turn valid [n] markers into #cite-n links, but never inside code (where [1] is usually an array index).
-// Some models cite as 【1†L1-L3】 or with full-width brackets; treat those like [1].
-const MARK = /[[【〔［]\s*(\d{1,2})(?:†[^\]】〕］\n]*)?\s*[\]】〕］]/g;
+type Props = { text: string; sources: Source[] };
 
-export function linkCitations(text: string, max: number): string {
-  if (max === 0) return text;
-  return text
-    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g)
-    .map((part, i) =>
-      i % 2 === 1 ? part : part.replace(MARK, (m, n) => (Number(n) >= 1 && Number(n) <= max ? `[${n}](#cite-${n})` : m)),
-    )
-    .join("");
+/** The text as it is: shown while the renderer loads, and for good in a browser that cannot run it. */
+export function PlainText({ text }: Props) {
+  return <div className="md whitespace-pre-wrap" dir="auto">{text}</div>;
 }
 
-export function Markdown({ text, sources }: { text: string; sources: Source[] }) {
-  const byN = new Map(sources.map((s) => [s.n, s]));
+// Loaded only when there is something to render, so other pages stay small. One of its libraries uses a kind of
+// regular expression that Safari before 16.4 cannot parse; there the import fails and plain text is used.
+const Body = lazy(() => import("./MarkdownBody").catch(() => ({ default: PlainText })));
+
+export function Markdown(props: Props) {
   return (
-    <div className="md" dir="auto">
-      {/* No raw HTML: react-markdown ignores it by default, so model or document text cannot inject markup. */}
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a({ href, children }) {
-            const m = href?.match(/^#cite-(\d+)$/);
-            if (m) {
-              const s = byN.get(Number(m[1]));
-              return (
-                <sup>
-                  <span
-                    title={s ? `${s.filename}${s.page ? ` · page ${s.page}` : ""}` : "Source"}
-                    className="mx-0.5 inline-flex min-w-5 cursor-help items-center justify-center rounded-md bg-white/15 px-1 text-[11px] font-medium text-white no-underline"
-                  >
-                    {m[1]}
-                  </span>
-                </sup>
-              );
-            }
-            return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
-          },
-        }}
-      >
-        {linkCitations(text, sources.length ? Math.max(...sources.map((s) => s.n)) : 0)}
-      </ReactMarkdown>
-    </div>
+    <Suspense fallback={<PlainText {...props} />}>
+      <Body {...props} />
+    </Suspense>
   );
 }

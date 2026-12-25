@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db import get_session
-from app.models import Conversation, Deck, Document, Note, Summary, User
+from app.models import Conversation, Deck, Document, Note, Quiz, Summary, User
 
 router = APIRouter(prefix="/global-search", tags=["search"])
 
@@ -77,6 +77,16 @@ async def search(q: str = Query(min_length=1, max_length=200),
     for d in decks:
         results.append({"type": "deck", "id": d.id, "title": d.title,
                         "snippet": "", "url": f"/flashcards/{d.id}", "created_at": d.created_at})
+
+    # Quizzes (by title)
+    quizzes = (await session.execute(
+        select(Quiz.id, Quiz.title, Quiz.created_at)
+        .where(Quiz.user_id == user.id, func.lower(Quiz.title).contains(q.lower(), autoescape=True))
+        .order_by(Quiz.created_at.desc()).limit(LIMIT)
+    )).all()
+    for qz in quizzes:
+        results.append({"type": "quiz", "id": qz.id, "title": qz.title,
+                        "snippet": "", "url": f"/quiz?id={qz.id}", "created_at": qz.created_at})
 
     # Conversations (by title)
     convs = (await session.execute(

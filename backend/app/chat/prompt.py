@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+from app.chat.language import language_rule
 from app.levels import level_rules, mode_rules
 from app.retrieval import Hit
 
@@ -40,10 +41,18 @@ def _clean(text: str) -> str:
     return re.sub(r"</?\s*source", "<\\\\source", text, flags=re.IGNORECASE)
 
 
+LIBRARY_NOTE = """\
+Sources marked origin="open-library" are shared open-licensed reference texts, not the student's own documents. \
+Cite them like any other source, and say so when an answer relies on one."""
+
+
 def format_sources(hits: list[Hit], start: int = 1) -> str:
     parts = []
     for n, h in enumerate(hits, start=start):
-        attrs = f'id="{n}" file="{_clean(h.filename)}"'
+        label = f"{h.filename} ({h.license})" if getattr(h, "source_slug", "") else h.filename
+        attrs = f'id="{n}" file="{_clean(label)}"'
+        if getattr(h, "source_slug", ""):
+            attrs += ' origin="open-library"'
         if h.page is not None:
             attrs += f' page="{h.page}"'
         if h.heading:
@@ -53,13 +62,17 @@ def format_sources(hits: list[Hit], start: int = 1) -> str:
 
 
 def build_messages(question: str, hits: list[Hit], history: list[tuple[str, str]], *, use_sources: bool,
-                   level: str | None = None, mode: str | None = None) -> list[dict]:
+                   level: str | None = None, mode: str | None = None, library: bool = False) -> list[dict]:
     rules = SOURCES_RULES if use_sources else GENERAL_RULES
     system = f"{rules}\n\n{STYLE}"
     if lv := level_rules(level):
         system += f"\n\n{lv}"
     if mr := mode_rules(mode):
         system += f"\n\n{mr}"
+    if lr := language_rule(question):
+        system += f"\n\n{lr}"
+    if use_sources and library:
+        system += f"\n\n{LIBRARY_NOTE}"
     if use_sources:
         system += f"\n\nSources:\n\n{format_sources(hits)}"
     msgs = [{"role": "system", "content": system}]

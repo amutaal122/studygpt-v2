@@ -1,13 +1,13 @@
 "use client";
 
-import { CheckCircle2, ClipboardCheck, Clock, Layers, Loader2, Timer, XCircle } from "lucide-react";
+import { BarChart3, Bookmark, CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, Clock, Layers, Loader2, Minus, PenLine, Timer, TrendingDown, TrendingUp, XCircle, Zap } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp, useBackgroundJob } from "@/components/AppContext";
 import { BackgroundHint, btnGhost, btnPrimary, card, choice, tick, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
 import { describeTotal, formatClock, PACE_OPTIONS, secondsLeft, totalSeconds, urgency } from "@/lib/quizTimer";
-import { api, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
+import { api, logStudySession, type DifficultyRecommendation, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
 
 // `quiz` is what is being taken or shown; `full` is the whole quiz, which differs when retaking only missed questions.
 type Phase =
@@ -69,11 +69,16 @@ function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz, pace: numb
   const [error, setError] = useState<string | null>(null);
   const [past, setPast] = useState<QuizListItem[] | null>(null);
   const [weak, setWeak] = useState<WeakTopic[]>([]);
+  const [rec, setRec] = useState<DifficultyRecommendation | null>(null);
+  const [recOpen, setRecOpen] = useState(true);
 
   useEffect(() => {
     let alive = true;
     api<QuizListItem[]>("/quizzes").then((r) => alive && setPast(r)).catch(() => alive && setPast([]));
     api<WeakTopic[]>("/quizzes/weak-topics").then((r) => alive && setWeak(r.filter((t) => t.weak))).catch(() => {});
+    api<DifficultyRecommendation>("/quizzes/difficulty-recommendation").then((r) => {
+      if (alive && Object.values(r.by_difficulty).some((d) => d.attempts > 0)) setRec(r);
+    }).catch(() => {});
     return () => { alive = false; };
   }, []);
 
@@ -103,8 +108,57 @@ function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz, pace: numb
   }
 
   return (
-    <Page title="Quizzes">
+    <Page title="Quizzes" action={<div className="flex gap-2">{[
+      { href: "/quiz/create", icon: PenLine, label: "Create" },
+      { href: "/quiz/bookmarks", icon: Bookmark, label: "Bookmarks" },
+      { href: "/quiz/analytics", icon: BarChart3, label: "Analytics" },
+    ].map(({ href, icon: Icon, label }) => (
+      <Link key={href} href={href} className="pointer-coarse:min-h-11 inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm transition hover:bg-white/10"><Icon className="size-4" /> {label}</Link>
+    ))}</div>}>
       {(error ?? notice) && <ErrorBox>{error ?? notice}</ErrorBox>}
+
+      {rec && (
+        <section className={`${card} mb-6`}>
+          <button type="button" onClick={() => setRecOpen(!recOpen)} className="flex w-full items-center justify-between text-left">
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <Zap className="size-4 text-amber-300" />
+              Recommended: <span className="capitalize text-white">{rec.recommended}</span>
+            </span>
+            {recOpen ? <ChevronUp className="size-4 text-muted" /> : <ChevronDown className="size-4 text-muted" />}
+          </button>
+          {recOpen && (
+            <div className="mt-3 space-y-3">
+              <p className="text-sm text-muted">{rec.reason}</p>
+              <div className="space-y-2">
+                {(["easy", "medium", "hard"] as const).map((d) => {
+                  const s = rec.by_difficulty[d];
+                  if (!s || s.attempts === 0) return null;
+                  return (
+                    <div key={d} className="text-sm">
+                      <div className="mb-1 flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 capitalize">
+                          {d}
+                          {s.trend === "up" && <TrendingUp className="size-3.5 text-emerald-400" />}
+                          {s.trend === "down" && <TrendingDown className="size-3.5 text-red-400" />}
+                          {s.trend === "stable" && <Minus className="size-3.5 text-muted" />}
+                        </span>
+                        <span className="text-muted">{s.avg_score}% avg · {s.attempts} attempt{s.attempts !== 1 ? "s" : ""}</span>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div className={`h-full rounded-full ${s.avg_score >= 85 ? "bg-emerald-400" : s.avg_score >= 50 ? "bg-amber-400" : "bg-red-400"}`} style={{ width: `${Math.min(100, s.avg_score)}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <button type="button" onClick={() => setDifficulty(rec.recommended)} className={btnPrimary + " text-sm"}>
+                <ClipboardCheck className="size-4" /> Start {rec.recommended} quiz
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
       <form onSubmit={create} className={`${card} mb-8 space-y-4`}>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Questions">
@@ -186,6 +240,7 @@ function Taking({ quiz, subset, pace, onDone, onExit }: { quiz: Quiz; subset: bo
   const [deadline] = useState(() => (total ? Date.now() + total * 1000 : null));
   const [left, setLeft] = useState<number | null>(total);
   const timeUp = left === 0;
+  const [openedAt] = useState(() => Date.now());
   const autoSubmitted = useRef(false);
   const q = quiz.questions[i];
   const last = i === quiz.questions.length - 1;
@@ -205,13 +260,14 @@ function Taking({ quiz, subset, pace, onDone, onExit }: { quiz: Quiz; subset: bo
           ...(subset ? { only: quiz.questions.map((x) => x.id) } : {}),
         }),
       });
+      logStudySession("quiz", (Date.now() - openedAt) / 1000, { quiz_id: quiz.id });
       refreshUsage();
       onDone(res);
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
     }
-  }, [quiz, subset, answers, answered, onDone, refreshUsage]);
+  }, [quiz, subset, answers, answered, onDone, openedAt, refreshUsage]);
 
   useEffect(() => {
     if (deadline === null) return;

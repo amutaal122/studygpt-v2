@@ -3,8 +3,9 @@ from datetime import date, datetime, timezone
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
-    JSON, BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint,
+    JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint,
 )
+from sqlalchemy import false as sql_false
 from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.ext.orderinglist import ordering_list
 from sqlalchemy import text as sql_text  # aliased: Chunk has a column named `text`
@@ -44,6 +45,11 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     plan_code: Mapped[str] = mapped_column(ForeignKey("plans.code"), default="free")
     level: Mapped[str | None] = mapped_column(String(16), nullable=True)  # default study level
+    daily_goal_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    # Written by app/students.py from the verified sign-in email. Default: not a student.
+    is_student: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sql_false())
+    student_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    student_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     plan: Mapped[Plan] = relationship(lazy="joined")
@@ -125,6 +131,7 @@ class Message(Base):
     citations: Mapped[list] = mapped_column(JSON, default=list)  # validated sources the answer cited
     kind: Mapped[str] = mapped_column(String(16), default="answer")  # answer | refusal | greeting | error
     suggestions: Mapped[list | None] = mapped_column(JSON, nullable=True)  # follow-up questions, generated on demand
+    verification: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # {status, revised, unsupported}
     model: Mapped[str | None] = mapped_column(String(96), nullable=True)
     tokens_in: Mapped[int] = mapped_column(Integer, default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
@@ -138,6 +145,7 @@ class Note(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(200))
     content: Mapped[str] = mapped_column(Text, default="")  # markdown
+    pinned: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, index=True)
 
@@ -246,6 +254,7 @@ class Quiz(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(200))
     difficulty: Mapped[str] = mapped_column(String(16))  # easy | medium | hard
+    is_custom: Mapped[bool] = mapped_column(default=False)
     # The documents it was made from: a real table (see QuizDocument), so a deleted document drops out
     # of it and the database keeps it consistent. `document_ids` reads and assigns plain lists of ids.
     doc_links: Mapped[list["QuizDocument"]] = relationship(
@@ -273,6 +282,7 @@ class QuizQuestion(Base):
     key_points: Mapped[list] = mapped_column(JSON, default=list)  # short only
     explanation: Mapped[str] = mapped_column(Text, default="")
     topic: Mapped[str] = mapped_column(String(120), default="")
+    is_custom: Mapped[bool] = mapped_column(default=False)
     source: Mapped[dict] = mapped_column(JSON, default=dict)  # document_id, filename, page, heading, quote
 
 
@@ -300,6 +310,17 @@ class QuizAnswer(Base):
     graded_by: Mapped[str] = mapped_column(String(8), default="auto")  # auto | llm | pending
 
 
+class QuizBookmark(Base):
+    __tablename__ = "quiz_bookmarks"
+    __table_args__ = (UniqueConstraint("user_id", "question_id", name="uq_quiz_bookmark_user_question"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    question_id: Mapped[str] = mapped_column(ForeignKey("quiz_questions.id", ondelete="CASCADE"), index=True)
+    note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Deck(Base):
     __tablename__ = "decks"
 
@@ -313,6 +334,7 @@ class Deck(Base):
         collection_class=ordering_list("position"))
     document_ids = association_proxy("doc_links", "document_id", creator=lambda d: DeckDocument(document_id=d))
     model: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    share_token: Mapped[str | None] = mapped_column(String(36), nullable=True, unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
@@ -350,6 +372,22 @@ class Review(Base):
     prev_interval_days: Mapped[int] = mapped_column(Integer)
     new_interval_days: Mapped[int] = mapped_column(Integer)
     reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class StudySession(Base):
+    __tablename__ = "study_sessions"
+    __table_args__ = (
+        CheckConstraint("duration_seconds > 0", name="ck_study_sessions_duration"),
+        CheckConstraint("activity_type IN ('quiz','flashcards','notes','focus')", name="ck_study_sessions_activity"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    activity_type: Mapped[str] = mapped_column(String(16))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    duration_seconds: Mapped[int] = mapped_column(Integer)
+    metadata_: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
 class Chunk(Base):
@@ -401,3 +439,56 @@ class DeckDocument(Base):
     deck_id: Mapped[str] = mapped_column(ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True)
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True, index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Highlight(Base):
+    __tablename__ = "highlights"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    color: Mapped[str] = mapped_column(String(20), default="yellow")
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_or_chunk: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LibrarySource(Base):
+    """A shared, open-licensed reference text (a Wikipedia article, an MDN page...). Not owned by any student."""
+    __tablename__ = "library_sources"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','ready','failed')", name="ck_library_sources_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    slug: Mapped[str] = mapped_column(String(120), unique=True)  # stable id from the curated list
+    kind: Mapped[str] = mapped_column(String(24))  # wikipedia | markdown
+    title: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(String(40), index=True)
+    url: Mapped[str] = mapped_column(String(512))  # where the text came from, shown to students
+    license: Mapped[str] = mapped_column(String(40))  # e.g. "CC BY-SA 4.0"
+    license_url: Mapped[str] = mapped_column(String(512))
+    attribution: Mapped[str] = mapped_column(String(255))
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LibraryChunk(Base):
+    __tablename__ = "library_chunks"
+    __table_args__ = (
+        Index("ix_library_chunks_embedding_hnsw", "embedding", postgresql_using="hnsw",
+              postgresql_ops={"embedding": "vector_cosine_ops"}).ddl_if(dialect="postgresql"),
+        Index("ix_library_chunks_text_fts", sql_text("to_tsvector('simple', text)"),
+              postgresql_using="gin").ddl_if(dialect="postgresql"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    source_id: Mapped[str] = mapped_column(ForeignKey("library_sources.id", ondelete="CASCADE"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    heading: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    embedding = mapped_column(Vector(1024).with_variant(JSON, "sqlite"), nullable=True)

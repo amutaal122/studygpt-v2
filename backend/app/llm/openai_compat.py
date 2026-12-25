@@ -24,6 +24,7 @@ class OpenAICompatProvider:
                       "max_tokens": max_tokens, "temperature": temperature, **self._extra}
         if self._stream_usage:
             body["stream_options"] = {"include_usage": True}
+        cut = False
         try:
             async with self._client.stream("POST", self._url, headers=self._headers, json=body) as resp:
                 if resp.status_code != 200:
@@ -44,12 +45,13 @@ class OpenAICompatProvider:
                     if data.get("error"):
                         raise ProviderError(f"{self.name} stream error", retryable=True)
                     for choice in data.get("choices") or []:
+                        cut = cut or choice.get("finish_reason") == "length"
                         text = (choice.get("delta") or {}).get("content")
                         if text:
                             yield text
                     if data.get("usage"):
                         u = data["usage"]
-                        yield Usage(int(u.get("prompt_tokens", 0)), int(u.get("completion_tokens", 0)))
+                        yield Usage(int(u.get("prompt_tokens", 0)), int(u.get("completion_tokens", 0)), truncated=cut)
         except httpx.TimeoutException as e:
             raise ProviderError(f"{self.name} timed out", retryable=True) from e
         except httpx.TransportError as e:

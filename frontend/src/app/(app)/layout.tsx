@@ -4,16 +4,20 @@ import { Loader2, PanelLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppProvider } from "@/components/AppContext";
+import { StudentGate } from "@/components/StudentGate";
 import { Sidebar } from "@/components/Sidebar";
 import { OfflineBanner } from "@/components/Pwa";
 import { TaskTray } from "@/components/TaskTray";
 import { useAuth } from "@/lib/auth";
+import { useHotkeys } from "@/lib/useHotkeys";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { session, loading } = useAuth();
   // null = default (open on desktop, closed on mobile, decided by CSS); true/false = the student's choice.
   const [open, setOpen] = useState<boolean | null>(null);
+
+  useHotkeys(() => { if (open === true) setOpen(false); });
 
   useEffect(() => {
     if (!loading && !session) router.replace("/login");
@@ -32,6 +36,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   };
 
   return (
+    <StudentGate key={session.user.id}>
     <AppProvider>
       <div className="flex h-full">
         {open === true && <div className="fixed inset-0 z-20 bg-black/60 md:hidden" onClick={() => setOpen(false)} aria-hidden />}
@@ -52,5 +57,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </main>
       </div>
     </AppProvider>
+    </StudentGate>
   );
 }

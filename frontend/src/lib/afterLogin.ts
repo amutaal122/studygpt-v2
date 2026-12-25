@@ -1,6 +1,6 @@
 // Remember where to go after signing in (a public share page), so "Save a copy" can bring the student back.
 const KEY = "studygpt.afterLogin";
-const SAFE = /^\/s\/[A-Za-z0-9_-]+$/; // same-site share pages only: never an open redirect
+const SAFE = /^\/(s|shared\/deck)\/[A-Za-z0-9_-]+$/; // same-site share pages only: never an open redirect
 
 export function rememberAfterLogin(path: string): void {
   try {

@@ -3,26 +3,41 @@ from contextlib import asynccontextmanager
 import asyncio
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError, IntegrityError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import get_settings
+from app.auth import require_student
+from app.config import Settings, get_settings
 from app.middleware import REQUEST_ID_HEADER, BodyLimitMiddleware, RateLimitMiddleware, RequestContextMiddleware, request_id_of
 from app.db import get_sessionmaker
-from app.routers import chat, documents, flashcards, focus, global_search, guides, keys, me, notes, plans, progress, quizzes, search, shares, summaries, today
+from app.routers import chat, coach, documents, flashcards, focus, global_search, guides, highlights, keys, library, me, notes, plans, progress, quizzes, search, shares, study_sessions, summaries, today
 from app.ingestion.embedder import get_embedder
+from app.ingestion.inline import InlineIngestion
+from app.library.daily import DailyRefresh, enabled as daily_refresh_enabled
 from app.seed import seed_plans
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     async with get_sessionmaker()() as session:
         await seed_plans(session)
     warm = asyncio.create_task(_warm_embedder())  # in the background: startup is not delayed
+    s = get_settings()
+    inline = InlineIngestion(get_sessionmaker(), s) if s.ingestion_mode == "inline" else None
+    if inline:
+        app.state.ingestion = inline
+        await inline.start()
+    daily = DailyRefresh(get_sessionmaker(), s, inline.embed_lock) if inline and daily_refresh_enabled(s) else None
+    if daily:
+        daily.start()
     yield
+    if daily:
+        await daily.stop()
+    if inline:
+        await inline.stop()
     warm.cancel()
 
 
@@ -72,24 +87,21 @@ async def _unexpected(request: Request, exc: Exception):
     logging.getLogger("studygpt").error("unhandled %s [%s]", type(exc).__name__, rid, exc_info=exc)
     return JSONResponse({"detail": "Something went wrong on our side. Please try again.", "request_id": rid},
                         status_code=500, headers={REQUEST_ID_HEADER: rid or ""})
+# These mix open and students-only routes, so they guard themselves route by route.
+app.include_router(flashcards.public_router)
 app.include_router(me.router)
-app.include_router(documents.router)
-app.include_router(search.router)
-app.include_router(chat.router)
-app.include_router(quizzes.router)
-app.include_router(flashcards.router)
-app.include_router(summaries.router)
-app.include_router(guides.router)
-app.include_router(progress.router)
-app.include_router(notes.router)
-app.include_router(plans.router)
-app.include_router(focus.router)
-app.include_router(global_search.router)
-app.include_router(keys.router)
 app.include_router(shares.router)
-app.include_router(today.router)
+for _module in (documents, search, chat, quizzes, flashcards, summaries, guides, progress, notes,
+                plans, focus, global_search, keys, today, highlights, library, study_sessions, coach):
+    app.include_router(_module.router, dependencies=[Depends(require_student)])
 
 
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/access")
+async def access(settings: Settings = Depends(get_settings)):
+    """Public: lets the sign-in page state the rule before anyone enters an address."""
+    return {"students_only": settings.students_only}

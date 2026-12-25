@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -16,17 +17,30 @@ class Settings(BaseSettings):
     # e.g. https://<ref>.supabase.co/auth/v1/.well-known/jwks.json. HS256 with jwt_secret keeps working.
     jwt_jwks_url: str | None = None
     jwt_issuer: str | None = None  # when set, tokens must carry this `iss`
+    # Students only. When on, everyone else gets a 403 from every endpoint except data export and deletion.
+    # School addresses (.edu, .edu.xx, .ac.xx) qualify; the comma-separated lists add more (see app/students.py).
+    # Put your own address in student_emails BEFORE turning this on, or you lock yourself out.
+    students_only: bool = False
+    student_domains: str = ""  # e.g. "myschool.org,college.example"
+    student_emails: str = ""   # single addresses, for students without a school mailbox
     # Browser origins allowed to call the API (the Next.js frontend).
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     upload_dir: str = "uploads"
     allowed_extensions: tuple[str, ...] = ("pdf", "doc", "docx", "ppt", "pptx", "txt")
+    # Sent to Wikipedia in the User-Agent, as its robot policy asks: an email or a page about this app. It becomes
+    # visible to them, so nothing is sent by default and Wikipedia sources stay off until it is set.
+    library_contact: str | None = None
+    # Only with ingestion_mode "inline": the API refreshes the library itself when the last refresh is over a day old.
+    library_daily_refresh: bool = True
     embedding_dim: int = 1024  # BGE-M3
     embedder_backend: str = "sentence-transformers"  # "hash" is for tests only: it is not semantic
     embedder_model: str = "BAAI/bge-m3"  # or "google/embeddinggemma-2" (768-dim; needs a vector(768) migration)
     embedder_truncate_dim: int | None = None  # Matryoshka truncation (EmbeddingGemma: 512/256/128)
     embedder_max_seq_length: int = 512
     chunk_max_chars: int = 1500
-    ingestion_mode: str = "celery"  # "celery" | "off"
+    # Who reads uploaded documents. celery: a separate worker. inline: this API process, one at a time (small machines,
+    # one API process only). off: nobody, uploads stay pending (tests).
+    ingestion_mode: Literal["celery", "inline", "off"] = "celery"
 
     # Free LLM providers, tried in this order. Keys come from env only. Model names change often:
     # VERIFY each against the provider's current free-tier model list before relying on it.
@@ -42,6 +56,7 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     ai_requests_per_minute: int = 20
     public_views_per_minute: int = 60
+    library_searches_per_minute: int = 60  # each search runs the embedding model
     # Whole-API limits (middleware). A signed-in student is counted by their token, so a school sharing one
     # address does not share one limit; the per-address limit is a backstop above all of them.
     api_requests_per_minute_token: int = 300
@@ -69,6 +84,9 @@ class Settings(BaseSettings):
     chat_top_k: int = 6
     chat_history_messages: int = 6
     chat_max_tokens: int = 1024
+    # A second model re-reads the cited sources (app/chat/checker.py). Up to 3 extra calls per cited answer.
+    chat_checker_enabled: bool = True
+    chat_checker_timeout_s: float = 30.0
     # Below this best cosine similarity (and no keyword hit) the tutor refuses instead of guessing.
     # Calibrated for BGE-M3 with `python -m evals.scope_calibration` (34 answerable / 36 unanswerable questions):
     # 0.45 wrongly refuses 3% of answerable questions and wrongly lets 25% of unanswerable ones through

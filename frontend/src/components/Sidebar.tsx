@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, ClipboardCheck, FileText, KeyRound, Layers, LogOut, MessageSquare, NotebookPen, PanelLeft, Search, Timer, TrendingUp, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
+import { BarChart3, BookMarked, CalendarCheck, ClipboardCheck, Compass, FileText, Highlighter, KeyRound, Layers, LogOut, MessageSquare, NotebookPen, PanelLeft, Search, Timer, TrendingUp, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,9 +10,13 @@ import { useAuth } from "@/lib/auth";
 import { api, ApiError, type Conversation } from "@/lib/api";
 
 const NAV = [
+  { href: "/coach", label: "Coach", icon: Compass },
   { href: "/search", label: "Search", icon: Search },
   { href: "/progress", label: "Progress", icon: TrendingUp },
+  { href: "/stats", label: "Study stats", icon: BarChart3 },
   { href: "/documents", label: "Documents", icon: FileText },
+  { href: "/library", label: "Library", icon: BookMarked },
+  { href: "/highlights", label: "Highlights", icon: Highlighter },
   { href: "/plans", label: "Study plans", icon: CalendarCheck },
   { href: "/focus", label: "Focus timer", icon: Timer },
   { href: "/notes", label: "Notes", icon: NotebookPen },

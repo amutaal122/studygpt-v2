@@ -14,5 +14,27 @@ services:
     ports:
       - "6379:6379"
 
+  # Daily refresh of the shared library: docker compose --profile library up -d --build
+  library-worker: &library
+    profiles: ["library"]
+    build: ./backend
+    command: celery -A app.tasks worker --pool=solo -Q library -l info
+    environment:
+      STUDYGPT_DATABASE_URL: postgresql+asyncpg://studygpt:studygpt@db:5432/studygpt
+      STUDYGPT_REDIS_URL: redis://redis:6379/0
+      STUDYGPT_JWT_SECRET: unused-the-worker-has-no-logins
+      STUDYGPT_LIBRARY_CONTACT: ${STUDYGPT_LIBRARY_CONTACT:-}
+    volumes:
+      - models:/home/app/.cache/huggingface  # the embedding model (about 2.3 GB) is downloaded once
+    depends_on: [db, redis]
+    restart: unless-stopped
+  library-beat:
+    <<: *library
+    command: celery -A app.tasks beat -s /home/app/beat/schedule -l info
+    volumes:
+      - beat:/home/app/beat  # remembers the last run, so a restart catches up on a missed one
+
 volumes:
+  models:
+  beat:
   pgdata:

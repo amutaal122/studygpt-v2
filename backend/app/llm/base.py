@@ -8,6 +8,7 @@ class Usage:
     tokens_in: int
     tokens_out: int
     estimated: bool = False  # True when the provider did not report usage
+    truncated: bool = False  # the model stopped at the length limit, not because it was finished
 
 
 class ProviderError(Exception):

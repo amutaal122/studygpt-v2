@@ -4,6 +4,8 @@ import time
 os.environ.setdefault("STUDYGPT_JWT_SECRET", "test-secret-test-secret-1234567890")
 # Hermetic tests: a developer's local .env must never give tests real LLM keys (env vars beat .env).
 os.environ["STUDYGPT_EMBEDDER_BACKEND"] = "hash"  # tests never download models
+os.environ["STUDYGPT_CHAT_CHECKER_ENABLED"] = "false"  # the checker's own tests turn it on
+os.environ["STUDYGPT_STUDENTS_ONLY"] = "false"  # the gate's own tests turn it on
 os.environ["STUDYGPT_RATE_LIMIT_ENABLED"] = "false"  # rate-limit tests turn it on with their own limiter
 for _k in ("GROQ", "GEMINI", "OPENROUTER"):
     os.environ[f"STUDYGPT_{_k}_API_KEY"] = ""
@@ -52,9 +54,10 @@ async def client(sessionmaker, tmp_path):
     app.dependency_overrides.clear()
 
 
-def make_token(sub: str = "user-1", exp_in: int = 3600, secret: str = SECRET) -> str:
+def make_token(sub: str = "user-1", exp_in: int = 3600, secret: str = SECRET, email: str | None = None, method: str = "otp") -> str:
     return jwt.encode(
-        {"sub": sub, "aud": "authenticated", "exp": int(time.time()) + exp_in, "email": f"{sub}@example.com"},
+        {"sub": sub, "aud": "authenticated", "exp": int(time.time()) + exp_in, "email": email or f"{sub}@example.com",
+         "amr": [{"method": method, "timestamp": 0}]},
         secret, algorithm="HS256",
     )
 

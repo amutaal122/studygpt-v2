@@ -85,6 +85,7 @@ class MessageOut(BaseModel):
     kind: str
     citations: list
     suggestions: list | None = None
+    verification: dict | None = None
     created_at: object
 
 

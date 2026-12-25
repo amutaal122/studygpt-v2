@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.121.0",
+    "@supabase/auth-js": "2.121.0",
     "lucide-react": "1.95.0",
     "next": "16.5.3",
     "react": "19.3.1",
@@ -33,5 +33,12 @@
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
-  }
+  },
+  "browserslist": [
+    "chrome >= 104",
+    "edge >= 104",
+    "firefox >= 97",
+    "safari >= 15.4",
+    "ios_saf >= 15.4"
+  ]
 }

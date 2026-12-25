@@ -32,6 +32,12 @@ class LLMRouter:
         self._clock = clock
         self._blocked_until: dict[str, float] = {}
 
+    def avoiding(self, name: str | None) -> "LLMRouter":
+        """Same providers and cooldowns, but `name` goes last: a second opinion from a different model if there is one."""
+        r = LLMRouter(sorted(self.providers, key=lambda p: p.name == name), self._cooldown_s, self._first_token_timeout, self._clock)
+        r._blocked_until = self._blocked_until
+        return r
+
     def _available(self) -> list[LLMProvider]:
         now = self._clock()
         return [p for p in self.providers if self._blocked_until.get(p.name, 0.0) <= now]

@@ -5,16 +5,19 @@ and "delete my data, start over" cannot be used to reset a monthly quota.
 """
 import datetime as dt
 import decimal
+import logging
 from pathlib import Path
 
 import anyio
-from sqlalchemy import delete, select
+from sqlalchemy import delete, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
-    Card, Conversation, Deck, Document, FocusSession, Message, Note, Quiz, QuizAnswer, QuizAttempt, QuizQuestion,
-    Review, ShareLink, StudyPlan, Summary, User, UserApiKey,
+    Card, Conversation, Deck, Document, FocusSession, Highlight, Message, Note, Quiz, QuizAnswer, QuizAttempt, QuizBookmark,
+    QuizQuestion, Review, ShareLink, StudyPlan, StudySession, Summary, User, UserApiKey,
 )
+
+log = logging.getLogger("studygpt.account")
 
 # Columns never exported: file locations on the server and the search vectors.
 _SKIP = {"storage_path", "embedding", "key_encrypted", "user_id"}
@@ -29,7 +32,9 @@ def _value(v):
 
 
 def row(obj) -> dict:
-    out = {c.key: _value(getattr(obj, c.key)) for c in obj.__table__.columns if c.key not in _SKIP}
+    # Column name in the file, attribute name on the object: they differ for study_sessions.metadata.
+    out = {a.columns[0].name: _value(getattr(obj, a.key)) for a in inspect(type(obj)).column_attrs
+           if a.columns[0].name not in _SKIP}
     if hasattr(obj, "document_ids"):  # summaries, quizzes, decks and plans list the documents they came from
         out["document_ids"] = list(obj.document_ids)
     return out
@@ -60,6 +65,8 @@ async def export_data(session: AsyncSession, user: User) -> dict:
     return {
         "exported_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "account": {"id": uid, "email": user.email, "plan": user.plan_code, "level": user.level,
+                    "daily_goal_minutes": user.daily_goal_minutes, "student_email": user.student_email,
+                    "student_verified_at": _value(user.student_verified_at),
                     "created_at": _value(user.created_at)},
         "documents": await _all(session, Document, Document.user_id == uid, order=Document.created_at),
         "conversations": convs,
@@ -67,13 +74,16 @@ async def export_data(session: AsyncSession, user: User) -> dict:
         "summaries": await _all(session, Summary, Summary.user_id == uid, order=Summary.created_at),
         "study_plans": await _all(session, StudyPlan, StudyPlan.user_id == uid, order=StudyPlan.created_at),
         "focus_sessions": await _all(session, FocusSession, FocusSession.user_id == uid, order=FocusSession.started_at),
+        "study_sessions": await _all(session, StudySession, StudySession.user_id == uid, order=StudySession.started_at),
+        "highlights": await _all(session, Highlight, Highlight.user_id == uid, order=Highlight.created_at),
+        "quiz_bookmarks": await _all(session, QuizBookmark, QuizBookmark.user_id == uid, order=QuizBookmark.created_at),
         "quizzes": quizzes,
         "quiz_attempts": attempts,
         "flashcard_decks": decks,
         "flashcard_reviews": await _all(session, Review, Review.user_id == uid),
         "share_links": await _all(session, ShareLink, ShareLink.user_id == uid),
         "own_api_keys": [{"provider": k.provider, "hint": k.hint} for k in keys],  # the keys themselves are never exported
-        "notes_on_export": "Uploaded files are not included; download them from the Documents page before deleting.",
+        "notes_on_export": "Uploaded files are not included; use \"Download my files\" before deleting.",
     }
 
 
@@ -88,6 +98,9 @@ async def delete_data(session: AsyncSession, user: User) -> dict:
         counts[name] = (await session.execute(delete(model).where(*where))).rowcount or 0
 
     # Children first (most also cascade in the database; being explicit keeps this correct if that changes).
+    await wipe("study_sessions", StudySession, StudySession.user_id == uid)
+    await wipe("highlights", Highlight, Highlight.user_id == uid)
+    await wipe("quiz_bookmarks", QuizBookmark, QuizBookmark.user_id == uid)
     await wipe("reviews", Review, Review.user_id == uid)
     await wipe("cards", Card, Card.user_id == uid)
     await wipe("decks", Deck, Deck.user_id == uid)
@@ -110,5 +123,8 @@ async def delete_data(session: AsyncSession, user: User) -> dict:
     user.level = None
     await session.commit()
     for p in paths:  # after the commit: a failed file removal must not bring rows back
-        await anyio.to_thread.run_sync(lambda p=p: p.unlink(missing_ok=True))
+        try:
+            await anyio.to_thread.run_sync(lambda p=p: p.unlink(missing_ok=True))
+        except OSError as e:  # one locked file must not leave the others behind
+            log.error("delete-data: could not remove %s: %s", p.name, type(e).__name__)
     return counts

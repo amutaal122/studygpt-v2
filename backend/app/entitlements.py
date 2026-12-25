@@ -44,9 +44,9 @@ async def tokens_used_this_month(session: AsyncSession, user_id: str) -> int:
 
 
 async def requests_today(session: AsyncSession, user_id: str) -> int:
-    # Follow-up suggestions are a cheap side call: they use tokens but do not eat the daily request cap.
+    # Follow-up suggestions and answer checks are side calls the student did not ask for: they use tokens but do not eat the daily request cap.
     q = select(func.count(UsageLedger.id)).where(
-        UsageLedger.user_id == user_id, UsageLedger.created_at >= _day_start(), UsageLedger.feature != "suggest",
+        UsageLedger.user_id == user_id, UsageLedger.created_at >= _day_start(), UsageLedger.feature.not_in(("suggest", "verify")),
         _shared_pool(),
     )
     return int((await session.execute(q)).scalar_one())

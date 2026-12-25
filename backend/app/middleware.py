@@ -36,7 +36,7 @@ def request_id_of(scope: Scope) -> str | None:
 
 def _mask(path: str) -> str:
     """Public share links carry a secret in the path: never log it."""
-    return re.sub(r"^(/public/)[^/]+", r"\1*", path)
+    return re.sub(r"^(/public/|/flashcards/shared/)[^/]+", r"\1*", path)
 
 
 class RequestContextMiddleware:

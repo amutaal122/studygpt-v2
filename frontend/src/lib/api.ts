@@ -10,7 +10,11 @@ export type Source = {
   page: number | null;
   heading: string | null;
   snippet?: string;
+  library?: boolean;
+  url?: string;
+  license?: string;
 };
+export type Verification = { status: "supported" | "flagged" | "unavailable"; revised: boolean; unsupported: string[] };
 export type Conversation = { id: string; title: string; updated_at: string };
 export type Doc = {
   id: string;
@@ -79,6 +83,16 @@ export type QuizSubmitResult = {
   by_topic: { topic: string; correct: number; total: number; accuracy: number }[];
   weak_topics: string[];
 };
+export type QuizAnalyticsTopic = { topic: string; correct: number; total: number; accuracy: number; trend: "improving" | "declining" | "stable" };
+export type QuizAnalytics = {
+  attempts_total: number;
+  average_score: number;
+  best_score: number;
+  scores_over_time: { date: string; score: number; quiz_title: string }[];
+  by_difficulty: Record<string, { attempts: number; avg_score: number }>;
+  by_topic: QuizAnalyticsTopic[];
+  recent_streaks: { current_correct: number; best_correct: number };
+};
 export type Progress = {
   streak: { current_days: number; longest_days: number; studied_today: boolean };
   activity: { date: string; reviews: number; quizzes: number; questions: number }[];
@@ -86,8 +100,8 @@ export type Progress = {
   quizzes: { attempts_30d: number; average_percent_30d: number | null; weak_topics: WeakTopic[] };
   documents_ready: number;
 };
-export type NoteItem = { id: string; title: string; preview: string; updated_at: string };
-export type Note = { id: string; title: string; content: string; updated_at: string; created_at: string };
+export type NoteItem = { id: string; title: string; preview: string; pinned: boolean; updated_at: string };
+export type Note = { id: string; title: string; content: string; pinned: boolean; updated_at: string; created_at: string };
 export type PlanTask = { id: string; kind: "study" | "flashcards" | "revise" | "quiz"; text: string; done: boolean };
 export type PlanDay = { date: string; minutes: number; tasks: PlanTask[] };
 export type PlanItem = {
@@ -96,11 +110,41 @@ export type PlanItem = {
 };
 export type Plan = PlanItem & { topics: { name: string; weight: number }[]; document_ids: string[]; days: PlanDay[]; today: string };
 export type FocusSession = { id: string; minutes: number; label: string; plan_id: string | null; task_id: string | null; started_at: string };
+export type Highlight = {
+  id: string; document_id: string; text: string; color: string;
+  note: string | null; page_or_chunk: number | null; created_at: string;
+};
+export type HighlightCreate = { document_id: string; text: string; color?: string; note?: string | null; page_or_chunk?: number | null };
+export type HighlightPatch = { note?: string | null; color?: string };
+
+export function logStudySession(activity: "quiz" | "flashcards" | "notes" | "focus", seconds: number, metadata?: Record<string, unknown>) {
+  const duration_seconds = Math.min(86400, Math.round(seconds));
+  if (duration_seconds < 5) return;
+  const started_at = new Date(Date.now() - duration_seconds * 1000).toISOString();
+  api("/study-sessions", { method: "POST", body: JSON.stringify({ activity_type: activity, started_at, duration_seconds, metadata }) }).catch(() => {});
+}
+
+export async function createHighlight(body: HighlightCreate): Promise<Highlight> {
+  return api<Highlight>("/highlights", { method: "POST", body: JSON.stringify(body) });
+}
+export async function listHighlights(documentId?: string): Promise<Highlight[]> {
+  const q = documentId ? `?document_id=${documentId}` : "";
+  return api<Highlight[]>(`/highlights${q}`);
+}
+export async function updateHighlight(id: string, body: HighlightPatch): Promise<Highlight> {
+  return api<Highlight>(`/highlights/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+export async function deleteHighlight(id: string): Promise<void> {
+  return api<void>(`/highlights/${id}`, { method: "DELETE" });
+}
+export async function exportHighlights(): Promise<{ markdown: string }> {
+  return api<{ markdown: string }>("/highlights/export");
+}
 export type FocusStats = { today_minutes: number; week: { sessions: number; minutes: number }; month: { sessions: number; minutes: number }; per_day: Record<string, number> };
 export type NoteAction = "rewrite" | "expand" | "explain" | "simplify" | "fix";
 export type WeakTopic = { topic: string; correct: number; total: number; accuracy: number; weak: boolean };
 
-export type DeckListItem = { id: string; title: string; created_at: string; cards: number; due: number };
+export type DeckListItem = { id: string; title: string; created_at: string; cards: number; due: number; share_token?: string | null };
 export type Card = {
   id: string;
   deck_id: string;
@@ -118,6 +162,78 @@ export type Card = {
 export type DeckDetail = { id: string; title: string; cards: Card[] };
 export type FlashStats = { cards: number; due: number; new: number; reviewed_today: number; reviews_30d: number; retention_30d: number | null };
 
+export type StudySessionItem = {
+  id: string; activity_type: "quiz" | "flashcards" | "notes" | "focus";
+  started_at: string; duration_seconds: number;
+  metadata: Record<string, unknown> | null; created_at: string;
+};
+export type StudyStats = {
+  today_minutes: number; week_minutes: number; streak_days: number;
+  by_activity: Record<string, number>;
+  daily_breakdown: { date: string; minutes: number }[];
+  heatmap: { date: string; minutes: number }[];
+};
+export type LibraryHealth = { ready: number; total: number; last_updated: string | null; problems: { title: string; serving_older_copy: boolean }[] };
+export type Coach = {
+  goal: { minutes: number; today_minutes: number; met: boolean; streak_days: number };
+  action: { kind: string; title: string; why: string; href: string; button: string; technique: { name: string; how: string } };
+  exam: { plan_id: string; title: string; days_left: number } | null;
+  forecast: { date: string; cards: number }[];
+  weak_topics: { topic: string; accuracy: number }[];
+};
+
+export type CustomQuestionIn = {
+  text: string; type: "mcq" | "true_false" | "short_answer";
+  choices: string[] | null; correct_answer: string; topic: string | null;
+};
+export type CustomQuizBody = { title: string; questions: CustomQuestionIn[] };
+export type CustomQuizOut = { id: string; title: string; is_custom: boolean; count: number; created_at: string; questions: (QuizQuestion & { answer?: string })[] };
+
+export async function createCustomQuiz(body: CustomQuizBody) {
+  return api<CustomQuizOut>("/quizzes/custom", { method: "POST", body: JSON.stringify(body) });
+}
+export async function listCustomQuizzes() {
+  return api<{ id: string; title: string; is_custom: boolean; created_at: string }[]>("/quizzes/custom");
+}
+export async function updateCustomQuiz(id: string, body: CustomQuizBody) {
+  return api<CustomQuizOut>(`/quizzes/custom/${id}`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+export type QuizBookmark = {
+  id: string; note: string | null; created_at: string;
+  question: { id: string; type: string; question: string; options: string[]; answer: string; topic: string; explanation: string };
+  quiz_title: string;
+};
+export async function bookmarkQuestion(questionId: string, note?: string) {
+  return api<{ id: string; question_id: string; note: string | null; created_at: string }>(
+    `/quizzes/bookmarks/${questionId}`, { method: "POST", body: JSON.stringify({ note: note ?? null }) });
+}
+export async function unbookmarkQuestion(questionId: string) {
+  return api<void>(`/quizzes/bookmarks/${questionId}`, { method: "DELETE" });
+}
+export async function listBookmarks(limit = 50, offset = 0) {
+  return api<QuizBookmark[]>(`/quizzes/bookmarks?limit=${limit}&offset=${offset}`);
+}
+
+export type DifficultyStats = { attempts: number; avg_score: number; trend: "up" | "down" | "stable" | null };
+export type DifficultyRecommendation = { recommended: "easy" | "medium" | "hard"; reason: string; by_difficulty: Record<string, DifficultyStats> };
+
+export type SharedDeck = { title: string; card_count: number; cards: { front: string; back: string }[] };
+export async function shareDeck(deckId: string) {
+  return api<{ share_url: string }>(`/flashcards/decks/${deckId}/share`, { method: "POST" });
+}
+export async function unshareDeck(deckId: string) {
+  return api<void>(`/flashcards/decks/${deckId}/share`, { method: "DELETE" });
+}
+export async function getSharedDeck(token: string) {
+  return api<SharedDeck>(`/flashcards/shared/${token}`);
+}
+export async function cloneSharedDeck(token: string) {
+  return api<{ id: string; title: string }>(`/flashcards/shared/${token}/clone`, { method: "POST" });
+}
+
+export type NoteTemplate = { id: string; name: string; description: string; content: string };
+
 export type SummaryKind = "brief" | "detailed" | "study_guide" | "guide" | "past_paper" | "mind_map" | "audio";
 export type SummaryItem = { id: string; title: string; kind: SummaryKind; created_at: string };
 export type Summary = SummaryItem & {
@@ -134,6 +250,7 @@ export type StoredMessage = {
   kind: string;
   citations: Source[];
   suggestions: string[] | null;
+  verification?: Verification | null;
 };
 
 /** An API error with a message that is safe to show the student. */
@@ -177,10 +294,23 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
+/** Download one of the student's own uploads (needs the sign-in header, so a plain link will not do). */
+export async function fetchMyFile(documentId: string): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/me/files/${encodeURIComponent(documentId)}`, { headers: await authHeader() });
+  } catch {
+    throw new ApiError(0, "Cannot reach the server. Check your connection and try again.");
+  }
+  if (!res.ok) throw await toError(res);
+  return res.blob();
+}
+
 export type ChatEvent =
   | { event: "meta"; data: { conversation_id: string; grounding: string; sources: Source[] } }
   | { event: "token"; data: { text: string } }
-  | { event: "done"; data: { message_id: string; kind: string; citations: Source[]; invalid_citations: number[]; warning?: string } }
+  | { event: "done"; data: { message_id: string; kind: string; citations: Source[]; invalid_citations: number[]; warning?: string; content?: string; verification?: Verification } }
+  | { event: "checking"; data: { message_id: string; citations: Source[] } }
   | { event: "error"; data: { code: string; message: string } };
 
 export type ChatBody = {
@@ -189,6 +319,7 @@ export type ChatBody = {
   document_ids?: string[] | null;
   level?: Level | null;
   mode?: "tutor" | "simple" | "steps" | "exam" | "socratic";
+  use_library?: boolean;
 };
 
 export async function* sseStream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<{ event: string; data: unknown }> {
@@ -260,3 +391,16 @@ export async function download(path: string, filename: string): Promise<void> {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+export type LibrarySourceItem = {
+  slug: string; title: string; subject: string; url: string;
+  license: string; license_url: string; attribution: string;
+  fetched_at: string | null; status: string;
+};
+export type LibraryHit = {
+  source_slug: string; title: string; url: string; license: string; attribution: string;
+  heading: string | null; snippet: string; score: number;
+};
+export const listLibrarySources = () => api<LibrarySourceItem[]>("/library/sources");
+export const searchLibrary = (q: string, subject?: string | null, limit = 20) =>
+  api<LibraryHit[]>(`/library/search?q=${encodeURIComponent(q)}${subject ? `&subject=${encodeURIComponent(subject)}` : ""}&limit=${limit}`);

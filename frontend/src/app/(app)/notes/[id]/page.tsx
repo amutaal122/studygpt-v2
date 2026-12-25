@@ -196,6 +196,13 @@ export default function NoteEditor() {
           </div>
         )}
 
+        {/* Word count and reading time */}
+        {content.trim() && (
+          <p className="mb-2 text-xs text-muted print:hidden">
+            {(() => { const w = content.trim().split(/\s+/).length; return `${w.toLocaleString()} word${w === 1 ? "" : "s"} · ~${Math.max(1, Math.ceil(w / 200))} min read`; })()}
+          </p>
+        )}
+
         {preview ? (
           <div className="min-h-[50vh] rounded-2xl border border-line p-5">
             {content.trim() ? <Markdown text={content} sources={[]} /> : <p className="text-muted">Nothing to preview yet.</p>}

@@ -34,6 +34,7 @@ class NoteCreate(BaseModel):
 class NotePatch(BaseModel):
     title: str | None = Field(default=None, max_length=400)
     content: str | None = Field(default=None, max_length=MAX_CONTENT)
+    pinned: bool | None = None
 
     @field_validator("title")
     @classmethod
@@ -52,7 +53,7 @@ class AssistRequest(BaseModel):
 
 
 def _out(n: Note, full: bool = True) -> dict:
-    out = {"id": n.id, "title": n.title, "updated_at": n.updated_at, "created_at": n.created_at}
+    out = {"id": n.id, "title": n.title, "pinned": n.pinned, "updated_at": n.updated_at, "created_at": n.created_at}
     out.update({"content": n.content} if full else {"preview": " ".join(n.content.split())[:120]})
     return out
 
@@ -64,9 +65,52 @@ async def _own(session: AsyncSession, user: User, note_id: str) -> Note:
     return n
 
 
+TEMPLATES: list[dict] = [
+    {"id": "cornell", "name": "Cornell Notes", "description": "Two-column format with cue/notes sections and summary",
+     "content": "# Cornell Notes\n\n## Cues / Questions\n\n- \n\n## Notes\n\n\n\n---\n\n## Summary\n\n"},
+    {"id": "outline", "name": "Outline", "description": "Hierarchical bullet structure with main topics and subtopics",
+     "content": "# Outline\n\n## I. Main Topic\n\n- A. Subtopic\n  - 1. Detail\n  - 2. Detail\n- B. Subtopic\n\n## II. Main Topic\n\n- A. Subtopic\n  - 1. Detail\n"},
+    {"id": "lecture", "name": "Lecture Notes", "description": "Date, topic, key points, questions, summary sections",
+     "content": "# Lecture Notes\n\n**Date:** \n**Topic:** \n**Instructor:** \n\n## Key Points\n\n1. \n2. \n3. \n\n## Questions\n\n- \n\n## Summary\n\n"},
+    {"id": "study-guide", "name": "Study Guide", "description": "Topic, key concepts, definitions, practice questions sections",
+     "content": "# Study Guide\n\n**Subject:** \n**Exam date:** \n\n## Key Concepts\n\n- \n\n## Definitions\n\n| Term | Definition |\n|------|------------|\n|      |            |\n\n## Practice Questions\n\n1. \n2. \n"},
+    {"id": "comparison", "name": "Comparison", "description": "Side-by-side comparison table in markdown",
+     "content": "# Comparison\n\n## Topic A vs Topic B\n\n| Aspect | Topic A | Topic B |\n|--------|---------|--------|\n| Feature |         |        |\n| Pros |         |        |\n| Cons |         |        |\n\n## Key Differences\n\n- \n\n## Conclusion\n\n"},
+    {"id": "problem-solution", "name": "Problem-Solution", "description": "Problem statement, approach, solution, reflection",
+     "content": "# Problem-Solution\n\n## Problem Statement\n\n\n\n## Approach\n\n1. \n2. \n\n## Solution\n\n\n\n## Reflection\n\n- What worked: \n- What I'd do differently: \n- Key takeaway: \n"},
+]
+_TEMPLATES_BY_ID = {t["id"]: t for t in TEMPLATES}
+
+
+class FromTemplateRequest(BaseModel):
+    template_id: str
+    title: str = Field(max_length=400)
+    _t = field_validator("title")(lambda cls, v: _title(v))
+
+
+@router.get("/templates")
+async def list_templates(user: User = Depends(get_current_user)):
+    return TEMPLATES
+
+
+@router.post("/from-template", status_code=status.HTTP_201_CREATED)
+async def create_from_template(req: FromTemplateRequest, user: User = Depends(get_current_user),
+                               session: AsyncSession = Depends(get_session)):
+    tpl = _TEMPLATES_BY_ID.get(req.template_id)
+    if tpl is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Template not found")
+    if (await session.scalar(select(func.count(Note.id)).where(Note.user_id == user.id))) >= MAX_NOTES:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"You can keep up to {MAX_NOTES} notes. Delete some to add more.")
+    n = Note(user_id=user.id, title=req.title, content=tpl["content"])
+    session.add(n)
+    await session.commit()
+    await session.refresh(n)
+    return _out(n)
+
+
 @router.get("")
 async def list_notes(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
-    rows = await session.execute(select(Note).where(Note.user_id == user.id).order_by(Note.updated_at.desc()).limit(MAX_NOTES))
+    rows = await session.execute(select(Note).where(Note.user_id == user.id).order_by(Note.pinned.desc(), Note.updated_at.desc()).limit(MAX_NOTES))
     return [_out(n, full=False) for n in rows.scalars().all()]
 
 
@@ -94,6 +138,8 @@ async def update_note(note_id: str, req: NotePatch, user: User = Depends(get_cur
         n.title = req.title
     if req.content is not None:
         n.content = req.content
+    if req.pinned is not None:
+        n.pinned = req.pinned
     await session.commit()
     await session.refresh(n)
     return _out(n)

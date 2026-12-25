@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user
+from app.auth import require_student
 from app.db import get_session
 from app.models import Card, Deck, Note, ShareLink, Summary, User
 from app.routers.flashcards import _check_card_cap
@@ -42,7 +42,7 @@ async def _link(session: AsyncSession, user_id: str, kind: str, item_id: str) ->
 
 
 @router.post("/shares")
-async def create_share(body: ShareIn, user: User = Depends(get_current_user),
+async def create_share(body: ShareIn, user: User = Depends(require_student),
                        session: AsyncSession = Depends(get_session)):
     """Create the item's share link, or return the existing one."""
     await _owned(session, user, body.kind, body.item_id)
@@ -55,7 +55,7 @@ async def create_share(body: ShareIn, user: User = Depends(get_current_user),
 
 
 @router.get("/shares/{kind}/{item_id}")
-async def get_share(kind: Kind, item_id: str, user: User = Depends(get_current_user),
+async def get_share(kind: Kind, item_id: str, user: User = Depends(require_student),
                     session: AsyncSession = Depends(get_session)):
     await _owned(session, user, kind, item_id)
     link = await _link(session, user.id, kind, item_id)
@@ -63,7 +63,7 @@ async def get_share(kind: Kind, item_id: str, user: User = Depends(get_current_u
 
 
 @router.delete("/shares/{kind}/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def stop_sharing(kind: Kind, item_id: str, user: User = Depends(get_current_user),
+async def stop_sharing(kind: Kind, item_id: str, user: User = Depends(require_student),
                        session: AsyncSession = Depends(get_session)):
     await session.execute(delete(ShareLink).where(
         ShareLink.user_id == user.id, ShareLink.kind == kind, ShareLink.item_id == item_id))
@@ -110,7 +110,7 @@ def _summary_as_note(s: Summary) -> str:
 
 
 @router.post("/public/{token}/copy", status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_ip("copy", 20))])
-async def save_copy(token: str, user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+async def save_copy(token: str, user: User = Depends(require_student), session: AsyncSession = Depends(get_session)):
     """Save a copy into the visitor's own account: decks as decks, notes and summaries as notes."""
     link, item = await _shared_item(session, token)
     if link.kind == "deck":

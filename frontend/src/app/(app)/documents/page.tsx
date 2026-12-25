@@ -29,21 +29,49 @@ export default function DocumentsPage() {
   const { docs, loaded, uploading, error, upload, remove, setSubject } = useDocuments();
   const [filter, setFilter] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const subjects = subjectsOf(docs);
   const unsorted = docs.filter((d) => !d.subject).length;
-  // A filter whose subject no longer exists (renamed or cleared) falls back to showing everything.
   const active = filter === null || filter === UNSORTED && unsorted > 0 || subjects.some((s) => s.name === filter) ? filter : null;
   const shown = filterBySubject(docs, active);
+
+  const toggle = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const toggleAll = () => {
+    if (selected.size === shown.length) setSelected(new Set());
+    else setSelected(new Set(shown.map((d) => d.id)));
+  };
+  const bulkDelete = async () => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} document${ids.length > 1 ? "s" : ""}? Summaries, quizzes and flashcards made from them are kept.`)) return;
+    setBulkDeleting(true);
+    for (const id of ids) await remove(id);
+    setSelected(new Set());
+    setBulkDeleting(false);
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-16">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-medium">Documents</h1>
-        <button onClick={() => fileRef.current?.click()} disabled={uploading}
-          className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium text-black disabled:opacity-60 pointer-coarse:min-h-11">
-          {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Upload
-        </button>
+        <div className="flex gap-2">
+          {selected.size > 0 && (
+            <button onClick={bulkDelete} disabled={bulkDeleting}
+              className="flex items-center gap-2 rounded-full border border-red-500/40 px-4 py-2 text-sm font-medium text-red-300 hover:bg-red-500/10 disabled:opacity-60 pointer-coarse:min-h-11">
+              {bulkDeleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} Delete {selected.size}
+            </button>
+          )}
+          <button onClick={() => fileRef.current?.click()} disabled={uploading}
+            className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium text-black disabled:opacity-60 pointer-coarse:min-h-11">
+            {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Upload
+          </button>
+        </div>
         <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.txt"
           onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) await upload(f); }} />
       </div>
@@ -67,8 +95,18 @@ export default function DocumentsPage() {
           </div>
         )}
         <ul className="divide-y divide-line rounded-2xl border border-line">
+          {shown.length > 1 && (
+            <li className="flex items-center gap-3 px-4 py-2">
+              <input type="checkbox" checked={selected.size === shown.length && shown.length > 0}
+                onChange={toggleAll} aria-label="Select all documents"
+                className="size-4 accent-white pointer-coarse:size-5" />
+              <span className="text-xs text-muted">{selected.size > 0 ? `${selected.size} selected` : "Select all"}</span>
+            </li>
+          )}
           {shown.map((d) => (
             <li key={d.id} className="flex items-center gap-3 px-4 py-3">
+              <input type="checkbox" checked={selected.has(d.id)} onChange={() => toggle(d.id)}
+                aria-label={`Select ${d.filename}`} className="size-4 shrink-0 accent-white pointer-coarse:size-5" />
               <FileText className="size-5 shrink-0 text-muted" />
               <div className="min-w-0 flex-1">
                 <p className="truncate">{d.filename}</p>
@@ -91,6 +129,7 @@ export default function DocumentsPage() {
                   setDeleting(d.id);
                   await remove(d.id);
                   setDeleting(null);
+                  setSelected((s) => { const n = new Set(s); n.delete(d.id); return n; });
                 }}
                 className="rounded-full p-2 text-muted hover:bg-white/10 hover:text-red-300 disabled:opacity-50 pointer-coarse:p-3.5">
                 {deleting === d.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}

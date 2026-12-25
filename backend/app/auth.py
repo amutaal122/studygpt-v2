@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import User
+from app.students import proven_email, sync_student
 
 _bearer = HTTPBearer(auto_error=False)
 _ASYMMETRIC = ["ES256", "RS256"]
@@ -38,6 +39,13 @@ async def decode_token(token: str, settings: Settings) -> dict:
     raise jwt.InvalidAlgorithmError("unsupported token algorithm")
 
 
+def _sync_email(user: User, email: str | None) -> bool:
+    if not email or user.email == email:
+        return False
+    user.email = email
+    return True
+
+
 async def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     session: AsyncSession = Depends(get_session),
@@ -53,8 +61,23 @@ async def get_current_user(
 
     user = await session.get(User, claims["sub"])
     if user is None:
-        user = User(id=claims["sub"], email=claims.get("email"), plan_code="free")
+        user = User(id=claims["sub"], email=claims.get("email"), plan_code="free", is_student=False)
+        sync_student(user, proven_email(claims), settings)
         session.add(user)
         await session.commit()
         await session.refresh(user)
+    elif sync_student(user, proven_email(claims), settings) | _sync_email(user, claims.get("email")):
+        await session.commit()
+        await session.refresh(user)
+    return user
+
+
+NOT_A_STUDENT = ("StudyGPT is for students only. Sign in with your school or university email address "
+                 "(for example name@university.edu.pk).")
+
+
+async def require_student(user: User = Depends(get_current_user), settings: Settings = Depends(get_settings)) -> User:
+    """Applied to every router in app/main.py; the exceptions are listed in tests/integration/test_students_only.py."""
+    if settings.students_only and user.is_student is not True:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {"message": NOT_A_STUDENT, "code": "students_only"})
     return user

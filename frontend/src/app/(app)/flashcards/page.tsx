@@ -1,12 +1,12 @@
 "use client";
 
-import { Layers, Loader2 } from "lucide-react";
+import { Check, Layers, Link2, Loader2, Share2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useBackgroundJob } from "@/components/AppContext";
 import { BackgroundHint, btnGhost, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner } from "@/components/ui";
-import { api, type DeckListItem, type FlashStats, type Level } from "@/lib/api";
+import { api, shareDeck, type DeckListItem, type FlashStats, type Level } from "@/lib/api";
 
 export default function FlashcardsPage() {
   const router = useRouter();
@@ -16,7 +16,10 @@ export default function FlashcardsPage() {
   const [docs, setDocs] = useState<string[]>([]);
   const [n, setN] = useState(10);
   const [level, setLevel] = useState<Level | "">("");
+  const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -24,6 +27,38 @@ export default function FlashcardsPage() {
     api<FlashStats>("/flashcards/stats").then((r) => alive && setStats(r)).catch(() => {});
     return () => { alive = false; };
   }, []);
+
+  async function handleImport(ev: React.ChangeEvent<HTMLInputElement>) {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    ev.target.value = "";
+    setImporting(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const d = await api<{ id: string }>("/flashcards/decks/import", { method: "POST", body: form });
+      router.push(`/flashcards/${d.id}`);
+    } catch (e) {
+      setError(errorMessage(e));
+      setImporting(false);
+    }
+  }
+
+  async function handleShare(d: DeckListItem) {
+    try {
+      let token = d.share_token;
+      if (!token) {
+        token = (await shareDeck(d.id)).share_url.split("/").pop()!;
+        setDecks((prev) => prev?.map((x) => (x.id === d.id ? { ...x, share_token: token } : x)) ?? null);
+      }
+      await navigator.clipboard.writeText(`${window.location.origin}/shared/deck/${token}`);
+      setCopied(d.id);
+      setTimeout(() => setCopied(null), 2000);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
 
   function create(e: React.FormEvent) {
     e.preventDefault();
@@ -61,10 +96,18 @@ export default function FlashcardsPage() {
           <Field label="Level"><Select value={level} onChange={setLevel} options={LEVEL_OPTIONS} /></Field>
         </div>
         <DocPicker value={docs} onChange={setDocs} />
-        <button disabled={busy} className={btnPrimary}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
-          {busy ? "Making cards…" : "Make flashcards"}
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button disabled={busy} className={btnPrimary}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
+            {busy ? "Making cards…" : "Make flashcards"}
+          </button>
+          <button type="button" disabled={importing} onClick={() => fileRef.current?.click()}
+            className={`${btnGhost} pointer-coarse:min-h-11`}>
+            {importing ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
+            {importing ? "Importing…" : "Import CSV / TSV"}
+          </button>
+          <input ref={fileRef} type="file" accept=".csv,.tsv,.txt" className="hidden" onChange={handleImport} />
+        </div>
         {busy && <p className="text-xs text-muted"><BackgroundHint /></p>}
       </form>
 
@@ -74,7 +117,11 @@ export default function FlashcardsPage() {
           {decks.map((d) => (
             <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <Link href={`/flashcards/${d.id}`} className="min-w-0 flex-1 truncate hover:underline">{d.title}</Link>
+              {d.share_token && <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-400">Shared</span>}
               <span className="shrink-0 text-xs text-muted">{d.cards} cards{d.due > 0 && <span className="ml-2 text-white">{d.due} due</span>}</span>
+              <button onClick={() => handleShare(d)} className={btnGhost} title={d.share_token ? "Copy share link" : "Share deck"}>
+                {copied === d.id ? <Check className="size-4 text-emerald-400" /> : d.share_token ? <Link2 className="size-4" /> : <Share2 className="size-4" />}
+              </button>
               {d.due > 0 && <Link href={`/flashcards/${d.id}/study`} className={btnGhost}>Study</Link>}
             </li>
           ))}
