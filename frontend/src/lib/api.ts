@@ -117,7 +117,7 @@ export type Card = {
 export type DeckDetail = { id: string; title: string; cards: Card[] };
 export type FlashStats = { cards: number; due: number; new: number; reviewed_today: number; reviews_30d: number; retention_30d: number | null };
 
-export type SummaryKind = "brief" | "detailed" | "study_guide" | "guide" | "past_paper" | "mind_map";
+export type SummaryKind = "brief" | "detailed" | "study_guide" | "guide" | "past_paper" | "mind_map" | "audio";
 export type SummaryItem = { id: string; title: string; kind: SummaryKind; created_at: string };
 export type Summary = SummaryItem & {
   content: string;

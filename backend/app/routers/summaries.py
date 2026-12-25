@@ -23,7 +23,7 @@ router = APIRouter(prefix="/summaries", tags=["summaries"])
 
 class SummaryRequest(BaseModel):
     document_ids: list[str] | None = Field(default=None, max_length=20)
-    kind: Literal["brief", "detailed", "study_guide", "past_paper", "mind_map"] = "brief"
+    kind: Literal["brief", "detailed", "study_guide", "past_paper", "mind_map", "audio"] = "brief"
     level: Level | None = None
     refresh: bool = False  # regenerate instead of reusing the saved summary
 

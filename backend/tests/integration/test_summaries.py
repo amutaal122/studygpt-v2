@@ -123,3 +123,46 @@ async def test_mind_map_is_a_cited_nested_list_with_invalid_markers_stripped(pg_
     assert "[9]" not in b["content"] and "Invented branch" in b["content"]  # the node stays, the bad marker goes
     assert b["content"].splitlines()[1].startswith("  - Mitochondria") and {s["n"] for s in b["sources"]} == {1, 2}
     assert "ONE top-level bullet" in llm.prompts[0][0]["content"]
+
+
+SCRIPT = ("# Audio overview\nAlex: Today we look at how cells get energy [1].\n"
+          "**Sam:** So where does that energy come from?\n"
+          "Alex: Mitochondria produce most of the cell's ATP [1]. They work like power stations [9].\n"
+          "- Sam: And what builds the proteins?\n"
+          "Alex: Ribosomes build proteins from mRNA [2].\n"
+          "it is one of the cell's busiest jobs.\n"
+          "Sam: So: mitochondria make energy [1], ribosomes make proteins [2].")
+
+
+async def test_audio_overview_is_a_cited_two_host_script(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    llm = ScriptedProvider([SCRIPT])
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            r = await post(c, kind="audio")
+            again = await post(c, kind="audio")
+    finally:
+        app.dependency_overrides.clear()
+    b = r.json()
+    assert r.status_code == 200 and b["kind"] == "audio" and b["title"] == "Audio overview: cells.txt"
+    turns = b["content"].split("\n\n")
+    assert len(turns) == 6 and all(t.startswith(("**Alex:** ", "**Sam:** ")) for t in turns)
+    assert turns[0] == "**Alex:** Today we look at how cells get energy [1]."  # the heading is dropped
+    assert turns[4].endswith("from mRNA [2]. it is one of the cell's busiest jobs.")  # a loose line joins its turn
+    assert "[9]" not in b["content"] and {s["n"] for s in b["sources"]} == {1, 2}
+    assert "'Alex:' or 'Sam:'" in llm.prompts[0][0]["content"]
+    assert again.json()["cached"] is True and len(llm.prompts) == 1
+
+
+async def test_audio_overview_without_two_hosts_is_502(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    one_voice = "\n".join(f"Alex: Mitochondria produce most of the cell's ATP, point {i} [1]." for i in range(6))
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [ScriptedProvider([one_voice])]) as c:
+            r = await post(c, kind="audio")
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 502
+    async with pg_sessionmaker() as s:
+        assert (await s.execute(select(Summary).where(Summary.kind == "audio"))).first() is None
+        assert len((await s.execute(select(UsageLedger).where(UsageLedger.feature == "summary"))).all()) == 1

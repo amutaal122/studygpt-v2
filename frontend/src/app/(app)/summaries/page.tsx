@@ -13,9 +13,10 @@ const KINDS: { value: SummaryKind; label: string }[] = [
   { value: "detailed", label: "Detailed: sections that follow your material" },
   { value: "study_guide", label: "Study guide: concepts, terms, facts, self-check questions" },
   { value: "mind_map", label: "Mind map: a branching overview you can fold" },
+  { value: "audio", label: "Audio overview: two hosts talk it through, to listen to" },
   { value: "past_paper", label: "Past papers: which questions and topics keep coming up" },
 ];
-const KIND_LABEL: Record<SummaryKind, string> = { brief: "Brief", detailed: "Detailed", study_guide: "Study guide", guide: "Deep guide", past_paper: "Past papers", mind_map: "Mind map" };
+const KIND_LABEL: Record<SummaryKind, string> = { brief: "Brief", detailed: "Detailed", study_guide: "Study guide", guide: "Deep guide", past_paper: "Past papers", mind_map: "Mind map", audio: "Audio overview" };
 
 export default function SummariesPage() {
   const router = useRouter();
@@ -36,7 +37,7 @@ export default function SummariesPage() {
     e.preventDefault();
     setError(null);
     run({
-      label: `${KIND_LABEL[kind]} summary`,
+      label: kind === "audio" ? "Audio overview" : `${KIND_LABEL[kind]} summary`,
       work: () => api<Summary>("/summaries", {
         method: "POST",
         body: JSON.stringify({ kind, document_ids: docs.length ? docs : null, level: level || null }),
