@@ -3,7 +3,7 @@
 import { FileText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
+import { btnGhost, btnPrimary, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import { api, type Note, type NoteTemplate } from "@/lib/api";
 
 export default function TemplatesPage() {
@@ -11,6 +11,8 @@ export default function TemplatesPage() {
   const [templates, setTemplates] = useState<NoteTemplate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [selected, setSelected] = useState<NoteTemplate | null>(null);
+  const [title, setTitle] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -20,19 +22,26 @@ export default function TemplatesPage() {
     return () => { alive = false; };
   }, []);
 
-  async function pick(tpl: NoteTemplate) {
-    const title = prompt("Note title:", tpl.name);
-    if (!title) return;
-    setBusy(tpl.id);
+  function select(tpl: NoteTemplate) {
+    setSelected(tpl);
+    setTitle(tpl.name);
+    setError(null);
+  }
+
+  async function create(e?: React.FormEvent) {
+    e?.preventDefault();
+    const t = title.trim();
+    if (!selected || !t || busy) return;
+    setBusy(selected.id);
     setError(null);
     try {
       const n = await api<Note>("/notes/from-template", {
         method: "POST",
-        body: JSON.stringify({ template_id: tpl.id, title }),
+        body: JSON.stringify({ template_id: selected.id, title: t }),
       });
       router.push(`/notes/${n.id}`);
-    } catch (e) {
-      setError(errorMessage(e));
+    } catch (err) {
+      setError(errorMessage(err));
       setBusy(null);
     }
   }
@@ -40,6 +49,17 @@ export default function TemplatesPage() {
   return (
     <Page title="Note Templates">
       {error && <ErrorBox>{error}</ErrorBox>}
+      {selected && (
+        <form onSubmit={create} className="mb-6 flex flex-wrap items-center gap-2 rounded-2xl border border-line p-4">
+          <label className="text-sm text-muted" htmlFor="tpl-title">Title for &ldquo;{selected.name}&rdquo;</label>
+          <input id="tpl-title" autoFocus dir="auto" value={title} maxLength={400} disabled={busy !== null}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") setSelected(null); }}
+            className="min-w-0 flex-1 rounded-xl border border-line bg-transparent px-3 py-2 text-sm outline-none focus:border-white/40" />
+          <button type="submit" disabled={busy !== null || !title.trim()} className={btnPrimary}>{busy ? "Creating…" : "Create"}</button>
+          <button type="button" disabled={busy !== null} onClick={() => setSelected(null)} className={btnGhost}>Cancel</button>
+        </form>
+      )}
       {templates === null ? <Spinner /> : templates.length === 0 ? (
         <p className="text-center text-muted">No templates available.</p>
       ) : (
@@ -47,9 +67,9 @@ export default function TemplatesPage() {
           {templates.map((tpl) => (
             <button
               key={tpl.id}
-              onClick={() => pick(tpl)}
-              disabled={busy === tpl.id}
-              className="group rounded-2xl border border-line p-5 text-left transition hover:border-white/20 hover:bg-white/5 disabled:opacity-50"
+              onClick={() => select(tpl)}
+              disabled={busy !== null}
+              className={`group rounded-2xl border p-5 text-left transition hover:border-white/20 hover:bg-white/5 disabled:opacity-50 ${selected?.id === tpl.id ? "border-white/40 bg-white/5" : "border-line"}`}
             >
               <div className="mb-2 flex items-center gap-2">
                 <FileText className="size-5 text-muted group-hover:text-white" />

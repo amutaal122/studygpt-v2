@@ -113,6 +113,13 @@ export type Highlight = {
 export type HighlightCreate = { document_id: string; text: string; color?: string; note?: string | null; page_or_chunk?: number | null };
 export type HighlightPatch = { note?: string | null; color?: string };
 
+export function logStudySession(activity: "quiz" | "flashcards" | "notes" | "focus", seconds: number, metadata?: Record<string, unknown>) {
+  const duration_seconds = Math.min(86400, Math.round(seconds));
+  if (duration_seconds < 5) return;
+  const started_at = new Date(Date.now() - duration_seconds * 1000).toISOString();
+  api("/study-sessions", { method: "POST", body: JSON.stringify({ activity_type: activity, started_at, duration_seconds, metadata }) }).catch(() => {});
+}
+
 export async function createHighlight(body: HighlightCreate): Promise<Highlight> {
   return api<Highlight>("/highlights", { method: "POST", body: JSON.stringify(body) });
 }

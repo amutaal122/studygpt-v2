@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp, useBackgroundJob } from "@/components/AppContext";
 import { BackgroundHint, btnGhost, btnPrimary, card, choice, tick, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
 import { describeTotal, formatClock, PACE_OPTIONS, secondsLeft, totalSeconds, urgency } from "@/lib/quizTimer";
-import { api, type DifficultyRecommendation, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
+import { api, logStudySession, type DifficultyRecommendation, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
 
 // `quiz` is what is being taken or shown; `full` is the whole quiz, which differs when retaking only missed questions.
 type Phase =
@@ -240,6 +240,7 @@ function Taking({ quiz, subset, pace, onDone, onExit }: { quiz: Quiz; subset: bo
   const [deadline] = useState(() => (total ? Date.now() + total * 1000 : null));
   const [left, setLeft] = useState<number | null>(total);
   const timeUp = left === 0;
+  const [openedAt] = useState(() => Date.now());
   const autoSubmitted = useRef(false);
   const q = quiz.questions[i];
   const last = i === quiz.questions.length - 1;
@@ -259,6 +260,7 @@ function Taking({ quiz, subset, pace, onDone, onExit }: { quiz: Quiz; subset: bo
           ...(subset ? { only: quiz.questions.map((x) => x.id) } : {}),
         }),
       });
+      logStudySession("quiz", (Date.now() - openedAt) / 1000, { quiz_id: quiz.id });
       refreshUsage();
       onDone(res);
     } catch (e) {

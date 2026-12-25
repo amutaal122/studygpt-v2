@@ -2,9 +2,9 @@
 
 import { ArrowLeft, PartyPopper } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { btnGhost, ErrorBox, errorMessage, Page, Spinner } from "./ui";
-import { api, type Card } from "@/lib/api";
+import { api, logStudySession, type Card } from "@/lib/api";
 
 type Rating = "again" | "hard" | "good" | "easy";
 const RATINGS: { key: Rating; label: string; style: string }[] = [
@@ -22,6 +22,16 @@ export function Study({ deckId }: { deckId?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(0);
+  const openedAt = useRef(Date.now());
+  const reviewedRef = useRef(0);
+  const flush = useCallback(() => {
+    if (reviewedRef.current === 0) return;
+    logStudySession("flashcards", (Date.now() - openedAt.current) / 1000, { deck_id: deckId ?? null, cards: reviewedRef.current });
+    reviewedRef.current = 0;
+    openedAt.current = Date.now();
+  }, [deckId]);
+  useEffect(() => { if (queue !== null && queue.length === 0) flush(); }, [queue, flush]);
+  useEffect(() => () => flush(), [flush]);
 
   useEffect(() => {
     let alive = true;
@@ -40,6 +50,7 @@ export function Study({ deckId }: { deckId?: string }) {
     try {
       const updated = await api<Card>(`/flashcards/cards/${current.id}/review`, { method: "POST", body: JSON.stringify({ rating }) });
       setReviewed((n) => n + 1);
+      reviewedRef.current += 1;
       // A failed card comes back at the end of this session; anything else is done for now.
       setQueue((q) => (q ? [...q.slice(1), ...(rating === "again" ? [updated] : [])] : q));
       setFlipped(false);

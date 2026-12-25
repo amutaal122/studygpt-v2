@@ -3,7 +3,7 @@
 import { Bell, BellOff, Pause, Play, RotateCcw, Timer } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { btnPrimary, btnGhost, card, ErrorBox, errorMessage, Page } from "@/components/ui";
-import { api, type FocusSession, type FocusStats, type PlanDay, type Plan } from "@/lib/api";
+import { api, logStudySession, type FocusSession, type FocusStats, type PlanDay, type Plan } from "@/lib/api";
 import {
   DEFAULT_CONFIG, fmt, initialState, nextPhase, notify, phaseLabel, phaseMinutes,
   requestNotificationPermission, type PomodoroConfig, type PomodoroState,
@@ -75,7 +75,7 @@ export default function FocusPage() {
     api<FocusSession>("/focus", {
       method: "POST",
       body: JSON.stringify({ minutes, label, plan_id: planId, task_id: null }),
-    }).then(refreshStats).catch((e) => setError(errorMessage(e)));
+    }).then(() => { logStudySession("focus", minutes * 60, { label }); refreshStats(); }).catch((e) => setError(errorMessage(e)));
   }, [planId, refreshStats]);
 
   // ---- single timer ----
