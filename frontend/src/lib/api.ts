@@ -234,7 +234,7 @@ export async function cloneSharedDeck(token: string) {
 
 export type NoteTemplate = { id: string; name: string; description: string; content: string };
 
-export type SummaryKind = "brief" | "detailed" | "study_guide" | "guide" | "past_paper" | "mind_map" | "audio";
+export type SummaryKind = "brief" | "detailed" | "study_guide" | "guide" | "past_paper" | "mind_map" | "audio" | "predicted";
 export type SummaryItem = { id: string; title: string; kind: SummaryKind; created_at: string };
 export type Summary = SummaryItem & {
   content: string;
