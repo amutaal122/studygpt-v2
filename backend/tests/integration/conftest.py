@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 ADMIN_DSN = os.environ.get("STUDYGPT_TEST_ADMIN_DSN", "postgresql://studygpt:studygpt@localhost:5432/postgres")
-TEST_DB = "studygpt_test"
+TEST_DB = os.environ.get("STUDYGPT_TEST_DB", "studygpt_test")  # one per process when running in parallel
+assert TEST_DB.startswith("studygpt_test") and TEST_DB.isidentifier(), "refusing to drop a non-test database"
 TEST_URL = f"postgresql+asyncpg://studygpt:studygpt@localhost:5432/{TEST_DB}"
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -54,7 +55,7 @@ async def pg_sessionmaker(pg_database):
     maker = async_sessionmaker(engine, expire_on_commit=False)
     # clean tables between tests, keep schema
     async with engine.begin() as conn:
-        await conn.exec_driver_sql("TRUNCATE chunks, documents, usage_ledger, subscriptions, users, plans CASCADE")
+        await conn.exec_driver_sql("TRUNCATE chunks, documents, usage_ledger, subscriptions, users, plans, library_sources CASCADE")
     from app.seed import seed_plans
 
     async with maker() as s:
