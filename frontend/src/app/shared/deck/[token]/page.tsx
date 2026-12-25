@@ -2,13 +2,18 @@
 
 import { Copy, Loader2 } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { btnPrimary, card, ErrorBox, errorMessage, Spinner } from "@/components/ui";
 import { rememberAfterLogin } from "@/lib/afterLogin";
 import { API_URL, cloneSharedDeck, type SharedDeck } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
+// The token is only known at request time, so the part that reads it streams in after the static shell.
 export default function SharedDeckPage() {
+  return <Suspense fallback={<div className="pt-16"><Spinner /></div>}><SharedDeck /></Suspense>;
+}
+
+function SharedDeck() {
   const { token } = useParams<{ token: string }>();
   const router = useRouter();
   const { session } = useAuth();
