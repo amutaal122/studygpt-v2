@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <title>Offline · StudyGPT</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #000; color: #ececec; font-family: ui-sans-serif, system-ui, sans-serif; }
+    main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; text-align: center; }
+    img { width: 64px; height: 64px; border-radius: 16px; margin-bottom: 20px; }
+    h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
+    p { color: #9b9b9b; max-width: 340px; line-height: 1.5; margin: 0 0 24px; }
+    a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border-radius: 999px; background: #fff; color: #000; font-weight: 500; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/icons/icon-192.png" alt="">
+    <h1>You are offline</h1>
+    <p>StudyGPT needs the internet to reach your documents and the AI. Check your connection, then try again.</p>
+    <a href="/" id="retry">Try again</a>
+  </main>
+  <script>
+    // Retry the page the student asked for (this page is shown in its place), not the home page.
+    document.getElementById("retry").addEventListener("click", function (e) { e.preventDefault(); location.reload(); });
+    // Reload by itself once the connection is back.
+    addEventListener("online", function () { location.reload(); });
+    // A tapped notification asks the open window to show a result.
+    if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", function (e) {
+      var url = e.data && e.data.type === "studygpt:open" && e.data.url;
+      if (typeof url === "string" && url.charAt(0) === "/" && url.charAt(1) !== "/" && !/[\u0000-\u001f\u007f\\]/.test(url)) location.href = url;
+    });
+  </script>
+</body>
+</html>

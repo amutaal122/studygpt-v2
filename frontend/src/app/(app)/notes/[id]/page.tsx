@@ -71,11 +71,13 @@ export default function NoteEditor() {
     timer.current = setTimeout(flush, 1000);
   }, [flush]);
 
-  // Save what is pending when leaving the page or hiding the tab.
+  // Save what is pending when leaving the page or hiding the tab, and retry as soon as the connection is back.
   useEffect(() => {
     const hide = () => { if (document.visibilityState === "hidden") void flush(); };
+    const online = () => void flush();
     document.addEventListener("visibilitychange", hide);
-    return () => { document.removeEventListener("visibilitychange", hide); void flush(); };
+    window.addEventListener("online", online);
+    return () => { document.removeEventListener("visibilitychange", hide); window.removeEventListener("online", online); void flush(); };
   }, [flush]);
 
   const selected = content.slice(sel[0], sel[1]);
@@ -145,7 +147,7 @@ export default function NoteEditor() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 print:hidden">
           <div className="flex items-center gap-3">
             <Link href="/notes" onClick={() => void flush()} className="flex items-center gap-1 text-sm text-muted hover:text-white pointer-coarse:min-h-11"><ArrowLeft className="size-4" /> Notes</Link>
-            <span className="text-xs text-muted" role="status">{saved === "saving" ? "Saving…" : saved === "error" ? "Not saved. Retrying on your next edit." : "Saved"}</span>
+            <span className="text-xs text-muted" role="status">{saved === "saving" ? "Saving…" : saved === "error" ? "Not saved. Retrying when you edit or reconnect." : "Saved"}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Note actions">
             <button onClick={() => setPreview((p) => !p)} className={btnGhost} aria-pressed={preview} aria-label={preview ? "Edit" : "Preview"}>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useApp } from "./AppContext";
+import { InstallButton } from "./Pwa";
 import { useAuth } from "@/lib/auth";
 import { api, ApiError, type Conversation } from "@/lib/api";
 
@@ -121,6 +122,8 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
           </ul>
         )}
       </div>
+
+      <div className="px-3 pb-2"><InstallButton /></div>
 
       <div className="border-t border-line p-4">
         {usage && (
