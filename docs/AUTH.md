@@ -30,7 +30,7 @@ Supabase's default "Magic Link" email contains a **link, not a code**. To email 
 ## Students only
 `STUDYGPT_STUDENTS_ONLY=true` trusts the email address in the token, so:
 - Keep **Confirm email** on in Supabase, and turn off sign-in providers you do not use. As a second line of defence the
-  API accepts an address only from an emailed code or link sign-in (the token's `amr` claim), never from a password.
+  API accepts an address only from an emailed code or link sign-in (the token's `amr` claim), never from a password. The emailed link uses PKCE, so it works only in the browser that asked for it.
 - `.edu.xx` and `.ac.xx` are trusted as a class. If a country lets anyone register one, such a domain gets in.
 
 ## Known trade-offs

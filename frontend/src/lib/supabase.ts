@@ -16,7 +16,10 @@ const auth = new AuthClient({
   storageKey: `sb-${new URL(base).hostname.split(".")[0]}-auth-token`, // the full client's name: nobody is signed out
   persistSession: true,
   autoRefreshToken: true,
-  detectSessionInUrl: false,
+  // The emailed link signs in too. PKCE: it only works in the browser that asked for it, so a link someone else made
+  // cannot sign a student into the wrong account. The emailed code works on any device.
+  flowType: "pkce",
+  detectSessionInUrl: true,
 });
 
 export const supabase = { auth };

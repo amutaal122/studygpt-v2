@@ -56,7 +56,7 @@ export default function LoginPage() {
     if (!EMAIL_RE.test(addr)) return setError("Enter a valid email address.");
     setBusy(true);
     setError(null);
-    const { error } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: true } });
+    const { error } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: true, emailRedirectTo: window.location.origin } });
     setBusy(false);
     if (error) return setError(friendly(error.message));
     setEmail(addr);
@@ -120,7 +120,7 @@ export default function LoginPage() {
         ) : (
           <form onSubmit={verify} className="space-y-3">
             <p className="text-sm">
-              We sent a code to <span className="font-medium">{email}</span>.
+              We sent an email to <span className="font-medium">{email}</span>. Type the code from it, or open its sign-in link in this browser.
             </p>
             <label htmlFor="code" className="text-sm font-medium">Code</label>
             <input
