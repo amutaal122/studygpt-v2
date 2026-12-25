@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -35,7 +36,9 @@ class Settings(BaseSettings):
     embedder_truncate_dim: int | None = None  # Matryoshka truncation (EmbeddingGemma: 512/256/128)
     embedder_max_seq_length: int = 512
     chunk_max_chars: int = 1500
-    ingestion_mode: str = "celery"  # "celery" | "off"
+    # Who reads uploaded documents. celery: a separate worker. inline: this API process, one at a time (small machines,
+    # one API process only). off: nobody, uploads stay pending (tests).
+    ingestion_mode: Literal["celery", "inline", "off"] = "celery"
 
     # Free LLM providers, tried in this order. Keys come from env only. Model names change often:
     # VERIFY each against the provider's current free-tier model list before relying on it.

@@ -45,11 +45,15 @@ async def ingest_document(session: AsyncSession, document_id: str, embedder: Emb
     except (UnsupportedFormat, NoTextFound) as e:
         await session.rollback()
         doc = await session.get(Document, document_id)
+        if doc is None:
+            return
         doc.status, doc.error = "failed", str(e)
         await session.commit()
     except Exception:
         log.exception("ingest: document %s failed", document_id)
         await session.rollback()
         doc = await session.get(Document, document_id)
+        if doc is None:  # deleted while it was being read
+            return
         doc.status, doc.error = "failed", "Processing failed. Please try again or contact support."
         await session.commit()

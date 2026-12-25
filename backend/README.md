@@ -7,6 +7,7 @@ cp .env.example .env                   # set STUDYGPT_JWT_SECRET
 alembic upgrade head                   # create schema
 uvicorn app.main:app --reload          # API
 celery -A app.tasks worker --pool=solo -l info   # ingestion worker (solo pool on Windows)
+                                       # low on memory? STUDYGPT_INGESTION_MODE=inline needs no worker
 docker compose --profile library up -d --build   # from repo root: refreshes the shared library daily at 02:00 UTC
 python -m app.library.refresh          # or refresh it once, now
 pytest                                 # unit + integration (integration auto-skips without Postgres/Redis)

@@ -15,15 +15,23 @@ from app.middleware import REQUEST_ID_HEADER, BodyLimitMiddleware, RateLimitMidd
 from app.db import get_sessionmaker
 from app.routers import chat, coach, documents, flashcards, focus, global_search, guides, highlights, keys, library, me, notes, plans, progress, quizzes, search, shares, study_sessions, summaries, today
 from app.ingestion.embedder import get_embedder
+from app.ingestion.inline import InlineIngestion
 from app.seed import seed_plans
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     async with get_sessionmaker()() as session:
         await seed_plans(session)
     warm = asyncio.create_task(_warm_embedder())  # in the background: startup is not delayed
+    s = get_settings()
+    inline = InlineIngestion(get_sessionmaker(), s) if s.ingestion_mode == "inline" else None
+    if inline:
+        app.state.ingestion = inline
+        await inline.start()
     yield
+    if inline:
+        await inline.stop()
     warm.cancel()
 
 

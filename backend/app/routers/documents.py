@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -19,8 +19,10 @@ from app.schemas import DocumentOut
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
-def get_enqueuer(settings: Settings = Depends(get_settings)):
+def get_enqueuer(request: Request, settings: Settings = Depends(get_settings)):
     """Dependency so tests can swap the queue. Import lazily: Celery is not needed when ingestion is off."""
+    if settings.ingestion_mode == "inline":
+        return request.app.state.ingestion.enqueue  # started in app/main.py
     if settings.ingestion_mode != "celery":
         return lambda document_id: None
     from app.tasks import enqueue_ingestion
