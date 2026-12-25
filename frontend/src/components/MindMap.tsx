@@ -24,20 +24,21 @@ function Branch({ node, depth, byN }: { node: MapNode; depth: number; byN: Map<n
   const has = node.children.length > 0;
   const tone = depth === 0 ? "border-white bg-white text-black font-medium" : depth === 1 ? "border-white/50 bg-white/10" : "border-line";
   return (
-    <li className="relative flex items-center gap-4">
-      <div className="flex shrink-0 items-center gap-1">
-        <span dir="auto" className={`max-w-64 rounded-xl border px-3 py-1.5 text-sm ${tone}`}>
+    // Phones: branches stack under their parent (an indented outline). From md up: a horizontal tree.
+    <li className="relative flex flex-col items-start gap-2 md:flex-row md:items-center md:gap-4">
+      <div className="flex max-w-full items-center gap-1 md:shrink-0">
+        <span dir="auto" className={`min-w-0 rounded-xl border px-3 py-1.5 text-sm md:max-w-64 ${tone}`}>
           {node.label}<Badges cites={node.cites} byN={byN} />
         </span>
         {has && (
           <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`${open ? "Fold" : "Unfold"} ${node.label}`}
-            className="rounded-full p-1 text-muted hover:bg-white/10 hover:text-white">
+            className="inline-flex shrink-0 items-center justify-center rounded-full p-1 text-muted hover:bg-white/10 hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11">
             <ChevronRight className={`size-4 transition ${open ? "rotate-90" : ""}`} />
           </button>
         )}
       </div>
       {has && open && (
-        <ul className="my-1 space-y-2 border-l border-line pl-4">
+        <ul className="my-1 ml-3 space-y-2 border-l border-line pl-3 md:ml-0 md:pl-4">
           {node.children.map((c, i) => <Branch key={i} node={c} depth={depth + 1} byN={byN} />)}
         </ul>
       )}
@@ -49,7 +50,7 @@ function Branch({ node, depth, byN }: { node: MapNode; depth: number; byN: Map<n
 export function MindMap({ nodes, sources }: { nodes: MapNode[]; sources: Source[] }) {
   const byN = new Map(sources.map((s) => [s.n, s]));
   return (
-    <div className="overflow-x-auto rounded-2xl border border-line p-5" role="tree" aria-label="Mind map">
+    <div className="overflow-x-auto rounded-2xl border border-line p-3 sm:p-5" role="tree" aria-label="Mind map">
       <ul className="space-y-3">{nodes.map((n, i) => <Branch key={i} node={n} depth={0} byN={byN} />)}</ul>
     </div>
   );

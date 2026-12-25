@@ -1,9 +1,10 @@
 "use client";
 
 import { CheckCircle2, ClipboardCheck, Clock, Loader2, XCircle } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { useApp } from "@/components/AppContext";
-import { btnGhost, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
+import { useApp, useBackgroundJob } from "@/components/AppContext";
+import { BackgroundHint, btnGhost, btnPrimary, card, choice, tick, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
 import { api, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
 
 // `quiz` is what is being taken or shown; `full` is the whole quiz, which differs when retaking only missed questions.
@@ -21,7 +22,23 @@ type QType = (typeof TYPES)[number]["value"];
 
 export default function QuizPage() {
   const [phase, setPhase] = useState<Phase>({ kind: "setup" });
-  if (phase.kind === "taking") return <Taking quiz={phase.quiz} subset={phase.subset} onDone={(res) => setPhase({ ...phase, kind: "results", res })} onExit={() => setPhase({ kind: "setup" })} />;
+  const [notice, setNotice] = useState<string | null>(null);
+  const start = useCallback((quiz: Quiz) => { setNotice(null); setPhase({ kind: "taking", quiz, full: quiz, subset: false }); }, []);
+  const openId = useSearchParams().get("id");
+
+  // /quiz?id=… opens a saved quiz straight away (the background-task tray links here).
+  useEffect(() => {
+    if (!openId) return;
+    let alive = true;
+    api<Quiz>(`/quizzes/${encodeURIComponent(openId)}`)
+      .then((q) => { if (alive) { setNotice(null); start(q); } })
+      .catch((e) => { if (alive) { setNotice(errorMessage(e)); setPhase({ kind: "setup" }); } })
+      .finally(() => { if (alive) window.history.replaceState(null, "", "/quiz"); });
+    return () => { alive = false; };
+  }, [openId, start]);
+
+  // key: opening another quiz from the tray while taking one starts it fresh, not at the old question.
+  if (phase.kind === "taking") return <Taking key={`${phase.quiz.id}:${phase.subset}`} quiz={phase.quiz} subset={phase.subset} onDone={(res) => setPhase({ ...phase, kind: "results", res })} onExit={() => setPhase({ kind: "setup" })} />;
   if (phase.kind === "results") {
     const { quiz, full, subset, res } = phase;
     const missed = res.results.filter((r) => r.correct !== true).map((r) => r.question_id);
@@ -34,17 +51,16 @@ export default function QuizPage() {
         onNew={() => setPhase({ kind: "setup" })} />
     );
   }
-  return <Setup onStart={(quiz) => setPhase({ kind: "taking", quiz, full: quiz, subset: false })} />;
+  return <Setup onStart={start} notice={notice} clearNotice={() => setNotice(null)} />;
 }
 
-function Setup({ onStart }: { onStart: (q: Quiz) => void }) {
-  const { refreshUsage } = useApp();
+function Setup({ onStart, notice, clearNotice }: { onStart: (q: Quiz) => void; notice: string | null; clearNotice: () => void }) {
+  const { busy, run } = useBackgroundJob();
   const [docs, setDocs] = useState<string[]>([]);
   const [n, setN] = useState(5);
   const [types, setTypes] = useState<QType[]>(["mcq", "tf"]);
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [level, setLevel] = useState<Level | "">("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [past, setPast] = useState<QuizListItem[] | null>(null);
   const [weak, setWeak] = useState<WeakTopic[]>([]);
@@ -56,21 +72,20 @@ function Setup({ onStart }: { onStart: (q: Quiz) => void }) {
     return () => { alive = false; };
   }, []);
 
-  async function create(e: React.FormEvent) {
+  function create(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
-    try {
-      const quiz = await api<Quiz>("/quizzes", {
+    clearNotice();
+    run({
+      label: `Quiz: ${n} question${n === 1 ? "" : "s"}`,
+      work: () => api<Quiz>("/quizzes", {
         method: "POST",
         body: JSON.stringify({ n_questions: n, types, difficulty, document_ids: docs.length ? docs : null, level: level || null }),
-      });
-      refreshUsage();
-      onStart(quiz);
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
+      }),
+      href: (q) => `/quiz?id=${q.id}`,
+      onDone: onStart,
+      onError: setError,
+    });
   }
 
   async function open(id: string) {
@@ -84,7 +99,7 @@ function Setup({ onStart }: { onStart: (q: Quiz) => void }) {
 
   return (
     <Page title="Quizzes">
-      {error && <ErrorBox>{error}</ErrorBox>}
+      {(error ?? notice) && <ErrorBox>{error ?? notice}</ErrorBox>}
       <form onSubmit={create} className={`${card} mb-8 space-y-4`}>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Questions">
@@ -99,8 +114,8 @@ function Setup({ onStart }: { onStart: (q: Quiz) => void }) {
         <fieldset className="flex flex-wrap gap-x-5 gap-y-1">
           <legend className="mb-1 text-sm text-muted">Question types</legend>
           {TYPES.map((t) => (
-            <label key={t.value} className="flex cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" checked={types.includes(t.value)}
+            <label key={t.value} className={choice}>
+              <input type="checkbox" className={tick} checked={types.includes(t.value)}
                 onChange={(e) => setTypes((cur) => (e.target.checked ? [...cur, t.value] : cur.filter((x) => x !== t.value)))} />
               {t.label}
             </label>
@@ -112,6 +127,7 @@ function Setup({ onStart }: { onStart: (q: Quiz) => void }) {
           {busy ? "Writing your quiz…" : "Start quiz"}
         </button>
         {types.length === 0 && <p className="text-xs text-amber-300">Choose at least one question type.</p>}
+        {busy && <p className="text-xs text-muted"><BackgroundHint /></p>}
       </form>
 
       {weak.length > 0 && (

@@ -19,7 +19,7 @@ export function TodayPanel() {
   const open = t.tasks.filter((x) => !x.done);
   if (!t.cards_due && !t.tasks.length) return null;
 
-  const chip = "inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm hover:bg-white/10";
+  const chip = "inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm hover:bg-white/10 pointer-coarse:min-h-11";
   return (
     <section aria-label="Today" className="mx-auto mt-6 flex w-full max-w-3xl flex-wrap justify-center gap-2 px-4">
       {t.cards_due > 0 && (

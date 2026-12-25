@@ -3,6 +3,7 @@
 import { Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { plainText, speechChunks, speechLang } from "@/lib/speech";
+import { btnIcon } from "./ui";
 
 const subscribe = () => () => {};
 const supported = () => typeof window !== "undefined" && "speechSynthesis" in window;
@@ -42,7 +43,7 @@ export function SpeakButton({ text, className, label = "Listen" }: { text: strin
 
   return (
     <button onClick={toggle} aria-label={speaking ? "Stop reading" : label} title={speaking ? "Stop reading" : label} aria-pressed={speaking}
-      className={className ?? "rounded-lg p-1.5 text-muted hover:bg-white/10 hover:text-white"}>
+      className={className ?? btnIcon}>
       {speaking ? <Square className="size-4 fill-current" /> : <Volume2 className="size-4" />}
     </button>
   );

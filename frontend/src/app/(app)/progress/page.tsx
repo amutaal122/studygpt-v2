@@ -80,7 +80,7 @@ export default function ProgressPage() {
             ))}
           </ul>
         )}
-        <Link href="/quiz" className="mt-3 inline-block text-sm underline">Take a quiz</Link>
+        <Link href="/quiz" className="mt-3 inline-flex items-center text-sm underline pointer-coarse:min-h-11">Take a quiz</Link>
       </section>
     </Page>
   );

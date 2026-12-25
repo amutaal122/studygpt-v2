@@ -4,8 +4,8 @@ import { Loader2, ScrollText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useApp } from "@/components/AppContext";
-import { btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
+import { useBackgroundJob } from "@/components/AppContext";
+import { BackgroundHint, btnPrimary, card, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
 import { api, type Level, type Summary, type SummaryItem, type SummaryKind } from "@/lib/api";
 
 const KINDS: { value: SummaryKind; label: string }[] = [
@@ -19,12 +19,11 @@ const KIND_LABEL: Record<SummaryKind, string> = { brief: "Brief", detailed: "Det
 
 export default function SummariesPage() {
   const router = useRouter();
-  const { refreshUsage } = useApp();
+  const { busy, run } = useBackgroundJob();
   const [items, setItems] = useState<SummaryItem[] | null>(null);
   const [docs, setDocs] = useState<string[]>([]);
   const [kind, setKind] = useState<SummaryKind>("brief");
   const [level, setLevel] = useState<Level | "">("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -33,21 +32,19 @@ export default function SummariesPage() {
     return () => { alive = false; };
   }, []);
 
-  async function create(e: React.FormEvent) {
+  function create(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError(null);
-    try {
-      const s = await api<Summary>("/summaries", {
+    run({
+      label: `${KIND_LABEL[kind]} summary`,
+      work: () => api<Summary>("/summaries", {
         method: "POST",
         body: JSON.stringify({ kind, document_ids: docs.length ? docs : null, level: level || null }),
-      });
-      refreshUsage();
-      router.push(`/summaries/${s.id}`);
-    } catch (e) {
-      setError(errorMessage(e));
-      setBusy(false);
-    }
+      }),
+      href: (s) => `/summaries/${s.id}`,
+      onDone: (s) => router.push(`/summaries/${s.id}`),
+      onError: setError,
+    });
   }
 
   return (
@@ -61,7 +58,9 @@ export default function SummariesPage() {
           {busy ? <Loader2 className="size-4 animate-spin" /> : <ScrollText className="size-4" />}
           {busy ? "Summarizing…" : "Summarize"}
         </button>
-        <p className="text-xs text-muted">Asking again for the same documents and options reuses the saved summary.</p>
+        <p className="text-xs text-muted">
+          {busy ? <BackgroundHint /> : "Asking again for the same documents and options reuses the saved summary."}
+        </p>
       </form>
 
       <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-muted">Saved summaries</h2>

@@ -16,7 +16,7 @@ export default function DocumentsPage() {
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-medium">Documents</h1>
         <button onClick={() => fileRef.current?.click()} disabled={uploading}
-          className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium text-black disabled:opacity-60">
+          className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium text-black disabled:opacity-60 pointer-coarse:min-h-11">
           {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Upload
         </button>
         <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.txt"
@@ -55,7 +55,7 @@ export default function DocumentsPage() {
                   await remove(d.id);
                   setDeleting(null);
                 }}
-                className="rounded-full p-2 text-muted hover:bg-white/10 hover:text-red-300 disabled:opacity-50">
+                className="rounded-full p-2 text-muted hover:bg-white/10 hover:text-red-300 disabled:opacity-50 pointer-coarse:p-3.5">
                 {deleting === d.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
               </button>
             </li>

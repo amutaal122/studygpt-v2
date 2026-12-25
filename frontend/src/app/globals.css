@@ -26,7 +26,13 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Phones: 16px form text stops iOS zooming in on focus. Unlayered, so it wins over text-sm (bigger sizes are left alone). */
+@media (pointer: coarse) {
+  :is(input, select, textarea):is(.text-sm, .text-xs) { font-size: 16px; }
+}
+
 /* Rendered markdown (assistant answers) */
+.md { overflow-wrap: break-word; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0.75rem 0; }

@@ -4,12 +4,12 @@ import { ArrowLeft, Download, Eye, Layers, Loader2, Pencil, Printer, Trash2 } fr
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useApp } from "@/components/AppContext";
+import { useApp, useBackgroundJob } from "@/components/AppContext";
 import { Markdown } from "@/components/Markdown";
 import { ShareButton } from "@/components/ShareButton";
 import { SpeakButton } from "@/components/SpeakButton";
 import { downloadText, fileName } from "@/lib/download";
-import { btnGhost, btnPrimary, ErrorBox, errorMessage, Spinner } from "@/components/ui";
+import { BackgroundHint, btnGhost, btnPrimary, ErrorBox, errorMessage, Spinner } from "@/components/ui";
 import { api, type Note, type NoteAction } from "@/lib/api";
 
 const ACTIONS: { value: NoteAction; label: string; hint: string }[] = [
@@ -36,7 +36,7 @@ export default function NoteEditor() {
   const [busy, setBusy] = useState<NoteAction | null>(null);
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [cards, setCards] = useState(false);
+  const job = useBackgroundJob();
   const area = useRef<HTMLTextAreaElement>(null);
   const dirty = useRef<{ title?: string; content?: string }>({});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -126,41 +126,42 @@ export default function NoteEditor() {
   }
 
   async function makeCards() {
-    await flush();
-    setCards(true);
     setError(null);
-    try {
-      const d = await api<{ id: string }>(`/notes/${id}/flashcards`, { method: "POST", body: JSON.stringify({ n_cards: 10 }) });
-      refreshUsage();
-      router.push(`/flashcards/${d.id}`);
-    } catch (e) {
-      setError(errorMessage(e));
-      setCards(false);
-    }
+    await flush();
+    job.run({
+      label: `Flashcards: ${title.trim() || "Untitled note"}`,
+      work: () => api<{ id: string }>(`/notes/${id}/flashcards`, { method: "POST", body: JSON.stringify({ n_cards: 10 }) }),
+      href: (d) => `/flashcards/${d.id}`,
+      onDone: (d) => router.push(`/flashcards/${d.id}`),
+      onError: setError,
+    });
   }
 
   if (!note) return <div className="p-16">{error ? <ErrorBox>{error}</ErrorBox> : <Spinner />}</div>;
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-4 py-10">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <Link href="/notes" onClick={() => void flush()} className="flex items-center gap-1 text-sm text-muted hover:text-white"><ArrowLeft className="size-4" /> Notes</Link>
-          <div className="flex items-center gap-2">
+      <div className="mx-auto w-full max-w-3xl px-4 pb-10 pt-16">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 print:hidden">
+          <div className="flex items-center gap-3">
+            <Link href="/notes" onClick={() => void flush()} className="flex items-center gap-1 text-sm text-muted hover:text-white pointer-coarse:min-h-11"><ArrowLeft className="size-4" /> Notes</Link>
             <span className="text-xs text-muted" role="status">{saved === "saving" ? "Saving…" : saved === "error" ? "Not saved. Retrying on your next edit." : "Saved"}</span>
-            <button onClick={() => setPreview((p) => !p)} className={btnGhost} aria-pressed={preview}>
-              {preview ? <><Pencil className="size-4" /> Edit</> : <><Eye className="size-4" /> Preview</>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Note actions">
+            <button onClick={() => setPreview((p) => !p)} className={btnGhost} aria-pressed={preview} aria-label={preview ? "Edit" : "Preview"}>
+              {preview ? <Pencil className="size-4" /> : <Eye className="size-4" />}<span className="hidden sm:inline">{preview ? "Edit" : "Preview"}</span>
             </button>
             <SpeakButton text={content} className={btnGhost} label="Listen" />
             <button onClick={() => downloadText(fileName(title || "Untitled", "md"), `# ${title || "Untitled"}\n\n${content}\n`)} aria-label="Download as Markdown" title="Download (.md)" className={btnGhost}><Download className="size-4" /></button>
             <button onClick={() => { setPreview(true); setTimeout(() => window.print(), 50); }} aria-label="Print or save as PDF" title="Print / save as PDF" className={btnGhost}><Printer className="size-4" /></button>
-            <button onClick={makeCards} disabled={cards} aria-label="Make flashcards from this note" title="Make flashcards" className={btnGhost}>
-              {cards ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
+            <button onClick={makeCards} disabled={job.busy} aria-label="Make flashcards from this note" title="Make flashcards" className={btnGhost}>
+              {job.busy ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
             </button>
             <ShareButton kind="note" itemId={id} />
             <button onClick={remove} aria-label="Delete note" title="Delete" className={btnGhost}><Trash2 className="size-4" /></button>
           </div>
         </div>
+        {job.busy && <p className="mb-3 text-xs text-muted"><BackgroundHint /></p>}
 
         <input dir="auto" value={title} maxLength={200} aria-label="Note title" placeholder="Untitled"
           onChange={(e) => { setTitle(e.target.value); edit({ title: e.target.value }); }}

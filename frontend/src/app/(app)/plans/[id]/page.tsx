@@ -55,7 +55,7 @@ export default function PlanPage() {
 
   return (
     <Page title={plan.title} action={<button onClick={remove} aria-label="Delete plan" className={btnGhost}><Trash2 className="size-4" /></button>}>
-      <Link href="/plans" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white"><ArrowLeft className="size-4" /> All plans</Link>
+      <Link href="/plans" className="mb-4 inline-flex items-center gap-1 text-sm text-muted hover:text-white pointer-coarse:min-h-11"><ArrowLeft className="size-4" /> All plans</Link>
       {error && <ErrorBox>{error}</ErrorBox>}
       <p className="mb-2 text-sm text-muted">
         {plan.days_left > 0 ? `${plan.days_left} day${plan.days_left === 1 ? "" : "s"} to your exam` : "Your exam date has passed"} · {pct}% done ({plan.progress.done}/{plan.progress.total})
@@ -72,12 +72,15 @@ export default function PlanPage() {
                 <span className="font-medium">{dayLabel(d.date)}{today && <span className="ml-2 rounded-full bg-white px-2 py-0.5 text-xs text-black">Today</span>}</span>
                 <span className="text-xs text-muted">about {d.minutes} min</span>
               </div>
-              <ul className="space-y-1.5">
+              <ul className="space-y-0.5">
                 {d.tasks.map((t) => (
-                  <li key={t.id} className="flex items-start gap-2 text-sm">
-                    <input id={`t-${t.id}`} type="checkbox" className="mt-1" checked={t.done} onChange={(e) => toggle(t.id, e.target.checked)} />
-                    <label htmlFor={`t-${t.id}`} dir="auto" className={t.done ? "text-muted line-through" : ""}>{t.text}</label>
-                    {HREF[t.kind] && <Link href={HREF[t.kind]} className="ml-auto shrink-0 text-xs text-muted underline hover:text-white">Open</Link>}
+                  <li key={t.id} className="flex items-center gap-2 text-sm">
+                    {/* The whole row is the tap target, so ticking a task is easy on a phone. */}
+                    <label htmlFor={`t-${t.id}`} className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-lg py-1.5 pointer-coarse:py-3">
+                      <input id={`t-${t.id}`} type="checkbox" className="mt-0.5 size-4 shrink-0 pointer-coarse:size-5" checked={t.done} onChange={(e) => toggle(t.id, e.target.checked)} />
+                      <span dir="auto" className={t.done ? "text-muted line-through" : ""}>{t.text}</span>
+                    </label>
+                    {HREF[t.kind] && <Link href={HREF[t.kind]} className="inline-flex shrink-0 items-center justify-center px-2 text-xs text-muted underline hover:text-white pointer-coarse:min-h-11">Open</Link>}
                   </li>
                 ))}
               </ul>
