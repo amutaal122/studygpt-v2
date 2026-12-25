@@ -17,6 +17,7 @@ from app.chat.scope import is_greeting
 from app.config import Settings
 from app.entitlements import record_usage
 from app.ingestion.embedder import Embedder
+from app.library.search import library_search
 from app.levels import AnswerMode, Level
 from app.llm.base import AllProvidersUnavailable, ProviderError, Usage
 from app.llm.router import LLMRouter, Started
@@ -36,6 +37,7 @@ class ChatRequest(BaseModel):
     grounding: Literal["auto", "sources", "general"] = "auto"
     mode: AnswerMode = "tutor"  # slash-command answer style: simple, steps, exam, socratic
     level: Level | None = None  # None = the user's saved default level, if any
+    use_library: bool = False  # also answer from the shared open-licensed library
 
 
 def estimate_tokens(text: str) -> int:
@@ -51,7 +53,14 @@ def retrieval_is_weak(result: SearchResult, min_similarity: float) -> bool:
     return result.top_similarity is None or result.top_similarity < min_similarity
 
 
+LIBRARY_TOP_K = 4
+
+
 def _source_info(n: int, h: Hit) -> dict:
+    if getattr(h, "source_slug", ""):  # a shared library source: the UI links it by title and url
+        return {"n": n, "document_id": None, "filename": h.title, "page": None, "heading": h.heading,
+                "snippet": h.text[:200], "similarity": h.similarity, "library": True, "title": h.title,
+                "url": h.url, "license": h.license, "attribution": h.attribution}
     return {"n": n, "document_id": h.document_id, "filename": h.filename, "page": h.page,
             "heading": h.heading, "snippet": h.text[:200], "similarity": h.similarity}
 
@@ -122,24 +131,39 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
 
         hits: list[Hit] = []
         top: float | None = None
+        lib_hits: list[Hit] = []
+        lib_top: float | None = None
+        if req.use_library and req.grounding != "general":
+            lib = await library_search(s, req.message, embedder, limit=LIBRARY_TOP_K)
+            if not retrieval_is_weak(lib, settings.chat_min_similarity):
+                lib_hits, lib_top = lib.hits, lib.top_similarity
+                if mode == "general":
+                    mode = "sources"  # no documents of their own, but the library has a real answer
         if mode == "sources":
-            if not await _has_ready_docs(s, user_id):
+            has_docs = await _has_ready_docs(s, user_id)
+            if not has_docs and not lib_hits:
                 await record_usage(s, user_id, "chat", embedder.name, 0, 0)
                 async for ev in canned(NO_DOCS, "refusal", mode, [], None):
                     yield ev
                 return
-            result = await hybrid_search(s, user_id, req.message, embedder, document_ids=req.document_ids,
-                                         limit=settings.chat_top_k)
-            hits, top = result.hits, result.top_similarity
-            if retrieval_is_weak(result, settings.chat_min_similarity):
-                await record_usage(s, user_id, "chat", embedder.name, 0, 0)  # still counts toward the daily cap
-                async for ev in canned(NOT_FOUND, "refusal", mode, hits, top):
-                    yield ev
-                return
+            if has_docs:
+                result = await hybrid_search(s, user_id, req.message, embedder, document_ids=req.document_ids,
+                                             limit=settings.chat_top_k)
+                hits, top = result.hits, result.top_similarity
+                if retrieval_is_weak(result, settings.chat_min_similarity):
+                    if not lib_hits:
+                        await record_usage(s, user_id, "chat", embedder.name, 0, 0)  # still counts toward the daily cap
+                        async for ev in canned(NOT_FOUND, "refusal", mode, hits, top):
+                            yield ev
+                        return
+                    hits, top = [], None  # weak in their documents: answer from the library alone
+            if lib_hits:
+                hits = hits + lib_hits
+                top = top if top is not None else lib_top
 
         # 3) Grounded (or general) answer from the free-provider router.
         messages = build_messages(req.message, hits, history, use_sources=(mode == "sources"), level=req.level,
-                                 mode=req.mode)
+                                 mode=req.mode, library=bool(lib_hits))
         yield meta(mode, hits, top)
 
         parts: list[str] = []

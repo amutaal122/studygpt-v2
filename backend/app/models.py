@@ -445,3 +445,43 @@ class Highlight(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     page_or_chunk: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LibrarySource(Base):
+    """A shared, open-licensed reference text (a Wikipedia article, an MDN page...). Not owned by any student."""
+    __tablename__ = "library_sources"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','ready','failed')", name="ck_library_sources_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    slug: Mapped[str] = mapped_column(String(120), unique=True)  # stable id from the curated list
+    kind: Mapped[str] = mapped_column(String(24))  # wikipedia | markdown
+    title: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(String(40), index=True)
+    url: Mapped[str] = mapped_column(String(512))  # where the text came from, shown to students
+    license: Mapped[str] = mapped_column(String(40))  # e.g. "CC BY-SA 4.0"
+    license_url: Mapped[str] = mapped_column(String(512))
+    attribution: Mapped[str] = mapped_column(String(255))
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class LibraryChunk(Base):
+    __tablename__ = "library_chunks"
+    __table_args__ = (
+        Index("ix_library_chunks_embedding_hnsw", "embedding", postgresql_using="hnsw",
+              postgresql_ops={"embedding": "vector_cosine_ops"}).ddl_if(dialect="postgresql"),
+        Index("ix_library_chunks_text_fts", sql_text("to_tsvector('simple', text)"),
+              postgresql_using="gin").ddl_if(dialect="postgresql"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    source_id: Mapped[str] = mapped_column(ForeignKey("library_sources.id", ondelete="CASCADE"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    heading: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    embedding = mapped_column(Vector(1024).with_variant(JSON, "sqlite"), nullable=True)

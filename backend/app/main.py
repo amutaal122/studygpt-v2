@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.middleware import REQUEST_ID_HEADER, BodyLimitMiddleware, RateLimitMiddleware, RequestContextMiddleware, request_id_of
 from app.db import get_sessionmaker
-from app.routers import chat, documents, flashcards, focus, global_search, guides, highlights, keys, me, notes, plans, progress, quizzes, search, shares, study_sessions, summaries, today
+from app.routers import chat, documents, flashcards, focus, global_search, guides, highlights, keys, library, me, notes, plans, progress, quizzes, search, shares, study_sessions, summaries, today
 from app.ingestion.embedder import get_embedder
 from app.seed import seed_plans
 
@@ -89,6 +89,7 @@ app.include_router(keys.router)
 app.include_router(shares.router)
 app.include_router(today.router)
 app.include_router(highlights.router)
+app.include_router(library.router)
 app.include_router(study_sessions.router)
 
 

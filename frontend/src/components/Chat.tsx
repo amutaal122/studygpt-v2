@@ -51,6 +51,9 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   const [slashIdx, setSlashIdx] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [listening, setListening] = useState(false);
+  const [useLibrary, setUseLibrary] = useState(false);
+  useEffect(() => { try { setUseLibrary(localStorage.getItem("studygpt.useLibrary") === "1"); } catch {} }, []);
+  const toggleLibrary = (on: boolean) => { setUseLibrary(on); try { localStorage.setItem("studygpt.useLibrary", on ? "1" : "0"); } catch {} };
   const convRef = useRef<string | null>(conversationId ?? null);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -144,7 +147,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     let doneId: string | null = null;
     try {
       for await (const ev of streamChat(
-        { message: text, conversation_id: convRef.current, document_ids: selected.length ? selected : null, level, mode },
+        { message: text, conversation_id: convRef.current, document_ids: selected.length ? selected : null, level, mode, use_library: useLibrary },
         ctrl.signal,
       )) {
         if (ev.event === "meta") {
@@ -335,6 +338,10 @@ export function Chat({ conversationId }: { conversationId?: string }) {
           {docError && <button onClick={clearError} className="text-red-300">{docError}</button>}
         </p>
       )}
+      <label className="mt-2 flex cursor-pointer items-center justify-center gap-2 text-xs text-muted pointer-coarse:min-h-11">
+        <input type="checkbox" checked={useLibrary} onChange={(e) => toggleLibrary(e.target.checked)} />
+        Include library (open-licensed textbooks and references)
+      </label>
       <p className="py-3 text-center text-xs text-muted">StudyGPT can make mistakes. Check the cited sources for anything important.</p>
       <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.txt"
         onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) await upload(f); }} />

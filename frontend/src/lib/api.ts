@@ -292,6 +292,7 @@ export type ChatBody = {
   document_ids?: string[] | null;
   level?: Level | null;
   mode?: "tutor" | "simple" | "steps" | "exam" | "socratic";
+  use_library?: boolean;
 };
 
 export async function* sseStream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<{ event: string; data: unknown }> {
@@ -363,3 +364,16 @@ export async function download(path: string, filename: string): Promise<void> {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+export type LibrarySourceItem = {
+  slug: string; title: string; subject: string; url: string;
+  license: string; license_url: string; attribution: string;
+  fetched_at: string | null; status: string;
+};
+export type LibraryHit = {
+  source_slug: string; title: string; url: string; license: string; attribution: string;
+  heading: string | null; snippet: string; score: number;
+};
+export const listLibrarySources = () => api<LibrarySourceItem[]>("/library/sources");
+export const searchLibrary = (q: string, subject?: string | null, limit = 20) =>
+  api<LibraryHit[]>(`/library/search?q=${encodeURIComponent(q)}${subject ? `&subject=${encodeURIComponent(subject)}` : ""}&limit=${limit}`);

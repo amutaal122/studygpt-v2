@@ -7,11 +7,15 @@ from app.config import get_settings
 from app.ingestion.embedder import get_embedder
 from app.ingestion.ocr import Ocr
 from app.ingestion.service import ingest_document
+from app.library.refresh import run_refresh
 
 _settings = get_settings()
 celery_app = Celery("studygpt", broker=_settings.redis_url, backend=_settings.redis_url)
 celery_app.conf.task_acks_late = True
 celery_app.conf.worker_prefetch_multiplier = 1
+celery_app.conf.beat_schedule = {
+    "refresh-library-daily": {"task": "refresh_library", "schedule": 24 * 60 * 60},
+}
 
 
 async def _run(document_id: str) -> None:
@@ -34,3 +38,8 @@ def ingest_document_task(document_id: str) -> None:
 
 def enqueue_ingestion(document_id: str) -> None:
     ingest_document_task.delay(document_id)
+
+
+@celery_app.task(name="refresh_library", autoretry_for=(ConnectionError,), retry_backoff=True, max_retries=2)
+def refresh_library_task() -> dict:
+    return asyncio.run(run_refresh())
