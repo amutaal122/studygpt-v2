@@ -1,7 +1,7 @@
 # Authentication: email + one-time code
 
-Flow: the page sends the address to the API (`POST /auth/otp`), Supabase emails a 6-digit code, and the page sends the
-code back (`POST /auth/verify`). The API keeps the tokens in `HttpOnly` cookies, so scripts in the page cannot read
+Flow: the page sends the address to the API (`POST /auth/otp/request`), Supabase emails a 6-digit code, and the page sends the
+code back (`POST /auth/otp/verify`). The API keeps the tokens in `HttpOnly` cookies, so scripts in the page cannot read
 them, and creates a free-plan user on the first request. `GET /auth/session`, `POST /auth/refresh` and
 `POST /auth/logout` do the rest.
 

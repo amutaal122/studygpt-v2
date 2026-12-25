@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader2, Mail } from "lucide-react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { takeAfterLogin } from "@/lib/afterLogin";
@@ -54,7 +55,7 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await api("/auth/otp", { method: "POST", body: JSON.stringify({ email: addr }) });
+      await api("/auth/otp/request", { method: "POST", body: JSON.stringify({ email: addr }) });
       setEmail(addr);
       setStep("code");
       setCode("");
@@ -72,7 +73,7 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await api("/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) });
+      await api("/auth/otp/verify", { method: "POST", body: JSON.stringify({ email, code }) });
       // Ask again: if the browser refused the cookie, say so instead of bouncing back to this page for ever.
       const { user } = await api<{ user: Session["user"] | null }>("/auth/session");
       if (user) signedIn({ user });
@@ -87,7 +88,7 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-full items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm">
-        <h1 className="mb-1 text-center text-3xl font-semibold tracking-tight">StudyGPT</h1>
+        <h1 className="mb-3 flex justify-center"><Image src="/logo.png" alt="StudyGPT" width={160} height={160} priority unoptimized /></h1>
         <p className="mb-8 text-center text-sm text-muted">Study from your own notes, with sources you can check.</p>
 
         {studentsOnly && (

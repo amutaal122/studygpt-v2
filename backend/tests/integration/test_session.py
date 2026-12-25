@@ -43,10 +43,10 @@ async def test_code_sign_in_sets_httponly_cookies_that_open_the_api(pg_sessionma
     try:
         async with await client(pg_sessionmaker, tmp_path, seen) as c:
             assert (await c.get("/auth/session")).json() == {"user": None}
-            assert (await c.post("/auth/otp", json={"email": " A@LUMS.edu.pk "}, headers=ORIGIN)).status_code == 204
-            bad = await c.post("/auth/verify", json={"email": EMAIL, "code": "000000"}, headers=ORIGIN)
+            assert (await c.post("/auth/otp/request", json={"email": " A@LUMS.edu.pk "}, headers=ORIGIN)).status_code == 204
+            bad = await c.post("/auth/otp/verify", json={"email": EMAIL, "code": "000000"}, headers=ORIGIN)
             assert bad.status_code == 400 and not bad.cookies
-            r = await c.post("/auth/verify", json={"email": EMAIL, "code": "123456"}, headers=ORIGIN)
+            r = await c.post("/auth/otp/verify", json={"email": EMAIL, "code": "123456"}, headers=ORIGIN)
             cookies = r.headers.get_list("set-cookie")
             assert len(cookies) == 2 and all("HttpOnly" in x and "SameSite=lax" in x for x in cookies)
             assert "good" not in r.text and "access_token" not in r.text  # tokens never reach the page
@@ -82,10 +82,10 @@ async def test_codes_cannot_be_requested_or_guessed_without_limit(pg_sessionmake
     seen: list = []
     try:
         async with await client(pg_sessionmaker, tmp_path, seen) as c:
-            sends = [(await c.post("/auth/otp", json={"email": EMAIL}, headers=ORIGIN)).status_code for _ in range(6)]
-            tries = [(await c.post("/auth/verify", json={"email": EMAIL, "code": "000000"}, headers=ORIGIN)).status_code
+            sends = [(await c.post("/auth/otp/request", json={"email": EMAIL}, headers=ORIGIN)).status_code for _ in range(6)]
+            tries = [(await c.post("/auth/otp/verify", json={"email": EMAIL, "code": "000000"}, headers=ORIGIN)).status_code
                      for _ in range(9)]
-            short = await c.post("/auth/verify", json={"email": "b@x.edu.pk", "code": "12345"}, headers=ORIGIN)
+            short = await c.post("/auth/otp/verify", json={"email": "b@x.edu.pk", "code": "12345"}, headers=ORIGIN)
     finally:
         app.dependency_overrides.clear()
     assert sends == [204] * 5 + [429] and tries == [400] * 8 + [429] and short.status_code == 422

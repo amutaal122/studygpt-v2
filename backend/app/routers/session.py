@@ -61,7 +61,7 @@ async def _limit(limiter, what: str, email: str, n: int) -> None:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Please wait 10 minutes and try again.")
 
 
-@router.post("/otp", status_code=status.HTTP_204_NO_CONTENT,
+@router.post("/otp/request", status_code=status.HTTP_204_NO_CONTENT,
              dependencies=[Depends(_guard), Depends(limit_ip("otp", 30, WINDOW_S))])
 async def send_code(req: EmailIn, settings: Settings = Depends(get_settings), limiter=Depends(get_limiter),
                     transport=Depends(get_auth_transport)):
@@ -75,7 +75,7 @@ async def send_code(req: EmailIn, settings: Settings = Depends(get_settings), li
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "We could not send the email. Please try again later.")
 
 
-@router.post("/verify", dependencies=[Depends(_guard), Depends(limit_ip("verify", 60, WINDOW_S))])
+@router.post("/otp/verify", dependencies=[Depends(_guard), Depends(limit_ip("verify", 60, WINDOW_S))])
 async def verify_code(req: CodeIn, response: Response, settings: Settings = Depends(get_settings),
                       limiter=Depends(get_limiter), transport=Depends(get_auth_transport)):
     email = req.email
