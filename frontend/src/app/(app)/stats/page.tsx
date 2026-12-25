@@ -27,7 +27,8 @@ function dayLabel(iso: string) {
 function fmtMin(m: number): string {
   if (m <= 0) return "0m";
   if (m < 1) return "<1m";
-  if (m >= 60) return `${Math.floor(m / 60)}h ${Math.round(m % 60)}m`;
+  const whole = Math.round(m); // round first, or 119.7 reads "1h 60m"
+  if (whole >= 60) return `${Math.floor(whole / 60)}h ${whole % 60}m`;
   return `${Number(m.toFixed(1))}m`;
 }
 

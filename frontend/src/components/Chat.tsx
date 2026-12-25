@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, BookmarkPlus, Check, Copy, FileText, Loader2, Mic, MicOff, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, BookmarkPlus, Check, Copy, FileText, Loader2, Mic, MicOff, Paperclip, Plus, ShieldCheck, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -10,7 +10,7 @@ import { SpeakButton } from "./SpeakButton";
 import { TodayPanel } from "./TodayPanel";
 import { btnIcon } from "./ui";
 import { noteFromAnswer } from "@/lib/saveNote";
-import { api, ApiError, type Note, streamChat, streamGuide, type Level, type Source, type StoredMessage } from "@/lib/api";
+import { api, ApiError, type Note, streamChat, streamGuide, type Level, type Source, type StoredMessage, type Verification } from "@/lib/api";
 import { matchCommands, MODE_LABEL, slashQuery, type AnswerMode, type SlashCommand } from "@/lib/slash";
 import { isPending, useDocuments } from "@/lib/useDocuments";
 
@@ -24,6 +24,7 @@ type Msg = {
   progress?: string;
   streaming?: boolean;
   warning?: string;
+  verification?: Verification;
   error?: string;
   upgrade?: boolean;
 };
@@ -34,6 +35,11 @@ const LEVELS: { value: Level | ""; label: string }[] = [
   { value: "university", label: "University" },
   { value: "competitive", label: "Competitive exam" },
 ];
+
+/** Only read in the browser: the chat renders after sign-in, never on the server. */
+function readUseLibrary(): boolean {
+  try { return localStorage.getItem("studygpt.useLibrary") === "1"; } catch { return false; }
+}
 
 let counter = 0;
 const uid = () => `m${Date.now()}-${counter++}`;
@@ -51,8 +57,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   const [slashIdx, setSlashIdx] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [listening, setListening] = useState(false);
-  const [useLibrary, setUseLibrary] = useState(false);
-  useEffect(() => { try { setUseLibrary(localStorage.getItem("studygpt.useLibrary") === "1"); } catch {} }, []);
+  const [useLibrary, setUseLibrary] = useState(readUseLibrary);
   const toggleLibrary = (on: boolean) => { setUseLibrary(on); try { localStorage.setItem("studygpt.useLibrary", on ? "1" : "0"); } catch {} };
   const convRef = useRef<string | null>(conversationId ?? null);
   const abortRef = useRef<AbortController | null>(null);
@@ -68,7 +73,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     api<StoredMessage[]>(`/conversations/${conversationId}/messages`)
       .then((rows) => {
         if (!alive) return;
-        setMessages(rows.map((m) => ({ id: m.id, serverId: m.id, role: m.role, content: m.content, sources: m.citations ?? [], suggestions: m.suggestions ?? undefined })));
+        setMessages(rows.map((m) => ({ id: m.id, serverId: m.id, role: m.role, content: m.content, sources: m.citations ?? [], suggestions: m.suggestions ?? undefined, verification: m.verification ?? undefined })));
       })
       .catch((e) => {
         if (alive) setMessages([{ id: uid(), role: "assistant", content: "", sources: [], error: e instanceof ApiError ? e.message : "Could not load this chat." }]);
@@ -143,7 +148,6 @@ export function Chat({ conversationId }: { conversationId?: string }) {
       { id: uid(), role: "assistant", content: "", sources: [], streaming: true }]);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    let allSources: Source[] = [];
     let doneId: string | null = null;
     try {
       for await (const ev of streamChat(
@@ -151,16 +155,17 @@ export function Chat({ conversationId }: { conversationId?: string }) {
         ctrl.signal,
       )) {
         if (ev.event === "meta") {
-          allSources = ev.data.sources;
           if (!convRef.current) {
             convRef.current = ev.data.conversation_id;
             window.history.replaceState(null, "", `/c/${ev.data.conversation_id}`); // no remount: keeps the stream
           }
         } else if (ev.event === "token") {
           patchLast((m) => ({ ...m, content: m.content + ev.data.text }));
+        } else if (ev.event === "checking") {
+          patchLast((m) => ({ ...m, serverId: ev.data.message_id, sources: ev.data.citations, progress: "Checking this against your sources" }));
         } else if (ev.event === "done") {
           doneId = ev.data.message_id;
-          patchLast((m) => ({ ...m, streaming: false, serverId: ev.data.message_id, sources: ev.data.citations,
+          patchLast((m) => ({ ...m, streaming: false, content: ev.data.content ?? m.content, verification: ev.data.verification, serverId: ev.data.message_id, sources: ev.data.citations,
             warning: ev.data.warning === "uncited" ? "This answer did not cite your documents. Treat it with caution." : undefined }));
         } else if (ev.event === "error") {
           patchLast((m) => ({ ...m, streaming: false, error: ev.data.message }));
@@ -173,14 +178,13 @@ export function Chat({ conversationId }: { conversationId?: string }) {
         upgrade: e instanceof ApiError && e.upgrade }));
     } finally {
       patchLast((m) => (m.streaming ? { ...m, streaming: false } : m));
-      void allSources;
       if (doneId && convRef.current) loadSuggestions(convRef.current, doneId); // best effort, never blocks the chat
       setBusy(false);
       abortRef.current = null;
       refreshConversations();
       refreshUsage();
     }
-  }, [busy, selected, level, mode, refreshConversations, refreshUsage, loadSuggestions]);
+  }, [busy, selected, level, mode, useLibrary, refreshConversations, refreshUsage, loadSuggestions]);
 
   // /guide: a staged study guide. Each finished stage is appended as it arrives.
   const runGuide = useCallback(async () => {
@@ -340,7 +344,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
       )}
       <label className="mt-2 flex cursor-pointer items-center justify-center gap-2 text-xs text-muted pointer-coarse:min-h-11">
         <input type="checkbox" checked={useLibrary} onChange={(e) => toggleLibrary(e.target.checked)} />
-        Include library (open-licensed textbooks and references)
+        Include library (open-licensed reference articles)
       </label>
       <p className="py-3 text-center text-xs text-muted">StudyGPT can make mistakes. Check the cited sources for anything important.</p>
       <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.txt"
@@ -410,11 +414,17 @@ function Bubble({ m, question, onPick }: { m: Msg; question?: string; onPick?: (
                   <span className="max-w-48 truncate">{s.filename}{s.page ? ` · p.${s.page}` : ""}</span>
                 </summary>
                 {s.snippet && <p dir="auto" className="max-w-sm border-t border-line px-3 py-2 text-muted">{s.snippet}…</p>}
+                {s.library && s.url && (
+                  <p className="border-t border-line px-3 py-2 text-muted">
+                    <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-white underline">Open the source</a> · Library · {s.license}
+                  </p>
+                )}
               </details>
             </li>
           ))}
         </ul>
       )}
+      {!m.streaming && m.verification && <Checked v={m.verification} />}
       {m.warning && <p className="text-sm text-amber-300">{m.warning}</p>}
       {onPick && m.suggestions && m.suggestions.length > 0 && (
         <ul className="flex flex-col items-start gap-2 pt-2" aria-label="Suggested follow-up questions">
@@ -431,6 +441,19 @@ function Bubble({ m, question, onPick }: { m: Msg; question?: string; onPick?: (
           {m.error}{m.upgrade && " Upgrade options are coming soon."}
         </p>
       )}
+    </div>
+  );
+}
+
+function Checked({ v }: { v: Verification }) {
+  if (v.status === "supported") {
+    return <p className="flex items-center gap-1.5 text-xs text-muted"><ShieldCheck className="size-3.5 text-emerald-400" /> Checked against the cited sources{v.revised ? ", with one correction" : ""}</p>;
+  }
+  if (v.status !== "flagged") return null; // the check could not run: claim nothing
+  return (
+    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+      <p>The cited sources do not clearly support these parts, so check them yourself:</p>
+      <ul className="mt-1 list-disc pl-5">{v.unsupported.map((c) => <li key={c} dir="auto">{c}</li>)}</ul>
     </div>
   );
 }

@@ -3,10 +3,11 @@
 import { BookMarked, ChevronDown, ChevronUp, ExternalLink, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorBox, errorMessage, Page, Spinner, when } from "@/components/ui";
-import { listLibrarySources, searchLibrary, type LibraryHit, type LibrarySourceItem } from "@/lib/api";
+import { api, listLibrarySources, type LibraryHealth, searchLibrary, type LibraryHit, type LibrarySourceItem } from "@/lib/api";
 
 export default function LibraryPage() {
   const [sources, setSources] = useState<LibrarySourceItem[] | null>(null);
+  const [health, setHealth] = useState<LibraryHealth | null>(null);
   const [query, setQuery] = useState("");
   const [subject, setSubject] = useState<string | null>(null);
   const [hits, setHits] = useState<LibraryHit[] | null>(null);
@@ -17,12 +18,13 @@ export default function LibraryPage() {
   useEffect(() => {
     let alive = true;
     listLibrarySources().then((r) => alive && setSources(r)).catch((e) => alive && setError(errorMessage(e)));
+    api<LibraryHealth>("/library/health").then((r) => alive && setHealth(r)).catch(() => {}); // extra detail only
     return () => { alive = false; };
   }, []);
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) return;
+    if (q.length < 2) return; // the server needs two characters
     let alive = true;
     const t = setTimeout(() => {
       setLoading(true);
@@ -40,13 +42,13 @@ export default function LibraryPage() {
   return (
     <Page title="Library">
       <p className="mb-4 text-sm text-muted">
-        A shared library of open-licensed textbooks and references, refreshed daily. Every result links to its source and shows its license.
+        A shared library of open-licensed reference articles, refreshed daily. Every result links to its source and shows its license.
       </p>
       {error && <ErrorBox>{error}</ErrorBox>}
 
       <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-        <input dir="auto" value={query} onChange={(e) => { setQuery(e.target.value); if (!e.target.value.trim()) { setHits(null); setLoading(false); } }}
+        <input dir="auto" value={query} onChange={(e) => { setQuery(e.target.value); setError(null); if (e.target.value.trim().length < 2) { setHits(null); setLoading(false); } }}
           placeholder="Search the library…"
           className="w-full rounded-2xl border border-line bg-transparent py-3 pl-10 pr-4 text-sm outline-none focus:border-white/40" />
       </div>
@@ -101,6 +103,12 @@ export default function LibraryPage() {
           <span>Sources{sources ? ` (${sources.length})` : ""}</span>
           {showSources ? <ChevronUp className="size-4 text-muted" /> : <ChevronDown className="size-4 text-muted" />}
         </button>
+        {showSources && health && (
+          <p className="px-4 pb-3 text-xs text-muted">
+            {health.ready} of {health.total} ready{health.last_updated ? `, last checked ${when(health.last_updated)}` : ""}.
+            {health.problems.length > 0 && ` ${health.problems.length} could not be refreshed: ${health.problems.slice(0, 3).map((p) => p.title + (p.serving_older_copy ? " (showing the last good copy)" : "")).join(", ")}${health.problems.length > 3 ? " and others" : ""}.`}
+          </p>
+        )}
         {showSources && (
           sources === null ? <div className="px-4 pb-4"><Spinner /></div> :
           sources.length === 0 ? <p className="px-4 pb-4 text-sm text-muted">No sources have been added yet.</p> : (

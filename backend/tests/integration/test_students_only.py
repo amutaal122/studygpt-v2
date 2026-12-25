@@ -3,13 +3,13 @@
 import re
 
 from app.main import app
-from app.models import Quiz, QuizQuestion, StudySession, User
+from app.models import Document, Quiz, QuizQuestion, StudySession, User
 from tests.conftest import make_token
 from tests.integration.test_chat import make_client
 
 OPEN = {  # everything here is reachable by someone who is not a verified student, on purpose
     ("get", "/health"), ("get", "/access"),
-    ("get", "/me/access"), ("get", "/me/export"), ("post", "/me/delete-data"),  # nobody's data is trapped
+    ("get", "/me/access"), ("get", "/me/export"), ("get", "/me/files/{document_id}"), ("post", "/me/delete-data"),  # nobody's data is trapped
     ("get", "/public/{token}"), ("get", "/flashcards/shared/{token}"),  # share links are viewable by anyone
 }
 
@@ -58,6 +58,36 @@ async def test_changing_to_a_non_school_address_ends_access(pg_sessionmaker, tmp
             assert (await c.get("/notes", headers=as_("a@gmail.com"))).status_code == 403
         async with pg_sessionmaker() as s:
             assert (await s.get(User, "alice")).is_student is False
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_a_password_sign_in_does_not_prove_the_mailbox(pg_sessionmaker, tmp_path):
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [], students_only=True) as c:
+            h = {"Authorization": f"Bearer {make_token('eve', email='x@mit.edu', method='password')}"}
+            assert (await c.get("/notes", headers=h)).status_code == 403
+            assert (await c.get("/me/access", headers=h)).json()["is_student"] is False
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_blocked_owner_can_download_a_file_and_nobody_else_can(pg_sessionmaker, tmp_path):
+    f = tmp_path / "up.txt"
+    f.write_text("my notes", encoding="utf-8")
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [], students_only=True) as c:
+            for u in ("alice", "bob"):
+                await c.get("/me/access", headers=as_("a@gmail.com", u))
+            async with pg_sessionmaker() as s:
+                s.add_all([Document(id=i, user_id="alice", filename="notes.txt", extension="txt", size_bytes=8, sha256=i,
+                                    storage_path=p) for i, p in (("d1", str(f)), ("gone", str(tmp_path / "nope")))])
+                await s.commit()
+            r = await c.get("/me/files/d1", headers=as_("a@gmail.com"))
+            assert r.text == "my notes" and "attachment" in r.headers["content-disposition"]
+            assert (await c.get("/me/files/d1", headers=as_("a@gmail.com", "bob"))).status_code == 404
+            assert (await c.get("/me/files/gone", headers=as_("a@gmail.com"))).status_code == 404
+            assert (await c.get("/me/files/d1")).status_code == 401
     finally:
         app.dependency_overrides.clear()
 

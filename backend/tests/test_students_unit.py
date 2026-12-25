@@ -2,7 +2,7 @@ import pytest
 
 from app.config import Settings
 from app.models import User
-from app.students import is_student_email, sync_student
+from app.students import is_student_email, proven_email, sync_student
 from tests.conftest import SECRET
 
 
@@ -33,6 +33,12 @@ def test_allowlists():
 
 def test_free_mail_never_qualifies_by_domain():
     assert not is_student_email("a@gmail.com", cfg(student_domains="gmail.com"))
+
+
+@pytest.mark.parametrize("amr,ok", [([{"method": "otp"}], True), ([{"method": "password"}, {"method": "magiclink"}], True),
+                                    ([{"method": "password"}], False), ([], False), (None, False), (["otp"], False)])
+def test_only_a_mailbox_sign_in_proves_the_address(amr, ok):
+    assert (proven_email({"email": "a@mit.edu", "amr": amr}) == "a@mit.edu") is ok
 
 
 def test_access_is_lost_when_the_address_stops_qualifying():

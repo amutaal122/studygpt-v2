@@ -2,7 +2,7 @@
 
 import { Bookmark, BookmarkX, Check, Pencil, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { btnGhost, card, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import { bookmarkQuestion, listBookmarks, unbookmarkQuestion, type QuizBookmark } from "@/lib/api";
 
@@ -10,15 +10,11 @@ export default function BookmarksPage() {
   const [bookmarks, setBookmarks] = useState<QuizBookmark[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setBookmarks(await listBookmarks(200));
-    } catch (e) {
-      setError(errorMessage(e));
-    }
+  useEffect(() => {
+    let alive = true;
+    listBookmarks(200).then((r) => alive && setBookmarks(r)).catch((e) => alive && setError(errorMessage(e)));
+    return () => { alive = false; };
   }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   async function remove(questionId: string) {
     try {

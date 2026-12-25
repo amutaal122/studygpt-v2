@@ -1,17 +1,20 @@
 """Chat orchestration: scope checks -> retrieval -> grounded prompt -> streamed answer -> validated citations.
 
-Events yielded (name, data): meta, token*, done | error. Order: meta first, then tokens, then done or error.
+Events yielded (name, data): meta, token*, done | error. Order: meta first, then tokens, then (checking,) done or error.
 """
 
 import logging
 from collections.abc import AsyncIterator
 from typing import Literal
 
+import anyio
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.chat import language
+from app.chat.checker import verify
 from app.chat.prompt import BUSY, GREETING_REPLY, NOT_FOUND, build_messages, canonical_citations, check_citations
 from app.chat.scope import is_greeting
 from app.config import Settings
@@ -20,6 +23,7 @@ from app.ingestion.embedder import Embedder
 from app.library.search import library_search
 from app.levels import AnswerMode, Level
 from app.llm.base import AllProvidersUnavailable, ProviderError, Usage
+from app.llm.complete import Completion
 from app.llm.router import LLMRouter, Started
 from app.models import Conversation, Document, Message
 from app.retrieval import Hit, SearchResult, hybrid_search
@@ -153,7 +157,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 if retrieval_is_weak(result, settings.chat_min_similarity):
                     if not lib_hits:
                         await record_usage(s, user_id, "chat", embedder.name, 0, 0)  # still counts toward the daily cap
-                        async for ev in canned(NOT_FOUND, "refusal", mode, hits, top):
+                        async for ev in canned(language.NOT_FOUND.get(language.detect(req.message) or "", NOT_FOUND), "refusal", mode, hits, top):
                             yield ev
                         return
                     hits, top = [], None  # weak in their documents: answer from the library alone
@@ -206,6 +210,26 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
             done = {"message_id": mid, "kind": "answer", "citations": cited, "invalid_citations": check.invalid,
                     "model": model, "usage": {"tokens_in": usage.tokens_in, "tokens_out": usage.tokens_out,
                                               "estimated": usage.estimated}}
+            if settings.chat_checker_enabled and cited:  # the answer is saved already: leaving now loses nothing
+                yield "checking", {"message_id": mid, "citations": cited}
+                calls: list[Completion] = []
+                try:
+                    verdict = await verify(answer, hits, messages, tutor=router,
+                                           checker=router.avoiding((model or "").split("/", 1)[0]), calls=calls,
+                                           max_tokens=settings.chat_max_tokens, timeout_s=settings.chat_checker_timeout_s)
+                finally:
+                    with anyio.CancelScope(shield=True):  # a closed tab cancels us: still meter what was used
+                        for c in calls:
+                            await record_usage(s, user_id, "verify", c.model, c.usage.tokens_in, c.usage.tokens_out)
+                changes: dict = {"verification": verdict.public()}
+                if verdict.revised:
+                    check = check_citations(verdict.text, len(hits))
+                    cited = [_source_info(n, hits[n - 1]) for n in check.used]
+                    changes |= {"content": verdict.text, "citations": cited}
+                    done["invalid_citations"] = check.invalid
+                await s.execute(update(Message).where(Message.id == mid).values(**changes))
+                await s.commit()
+                done |= changes
             if mode == "sources" and not cited:
                 done["warning"] = "uncited"  # answer made no valid citation: UI should caution the student
             yield "done", done
@@ -214,5 +238,6 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 partial = "".join(parts)
                 est = Usage(estimate_tokens("x" * sum(len(m["content"]) for m in messages)),
                             estimate_tokens(partial), estimated=True)
-                await record_usage(s, user_id, "chat", model or "unknown", est.tokens_in, est.tokens_out)
-                await save(partial, "error", [], model, est.tokens_in, est.tokens_out)
+                with anyio.CancelScope(shield=True):  # the disconnect cancels this task; without a shield these writes are lost
+                    await record_usage(s, user_id, "chat", model or "unknown", est.tokens_in, est.tokens_out)
+                    await save(partial, "error", [], model, est.tokens_in, est.tokens_out)

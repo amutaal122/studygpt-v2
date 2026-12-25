@@ -39,6 +39,16 @@ async def test_coach_and_heatmap(pg_sessionmaker, tmp_path):
             assert r["action"]["title"] == "Read ch 2" and r["action"]["href"] == "/plans/p"
             assert [d["cards"] for d in r["forecast"]] == [2, 0, 1, 0, 0, 0, 1]
 
+            async with pg_sessionmaker() as s:  # nearest exam has nothing open; the open task belongs to a far one
+                p = await s.get(StudyPlan, "p")
+                p.days = []
+                s.add(StudyPlan(id="far", user_id="alice", title="Later", exam_date=now.date() + timedelta(days=60), minutes_per_day=30,
+                                days=[{"date": now.date().isoformat(), "minutes": 30, "tasks": [
+                                    {"id": "1", "kind": "read", "text": "Later task", "done": False}]}]))
+                await s.commit()
+            r = (await c.get("/coach", headers=hdr())).json()
+            assert r["exam"]["title"] == "Finals" and r["action"]["kind"] == "review"
+
             st = (await c.get("/study-sessions/stats", headers=hdr())).json()
             assert len(st["heatmap"]) == 84 and st["heatmap"][-1]["minutes"] == 10 and st["heatmap"][0]["minutes"] == 2
             assert st["daily_breakdown"] == st["heatmap"][-7:] and st["streak_days"] == 4 and st["week_minutes"] == 51

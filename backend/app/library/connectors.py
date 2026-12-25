@@ -1,12 +1,15 @@
 """Fetch clean text for a library source. Network access lives here only, so tests can swap it out."""
 
+import asyncio
 import re
 
 import httpx
 
+from app.config import get_settings
 from app.library.sources import Source
 
-USER_AGENT = "StudyGPT-Library/1.0 (educational study app; open-licensed content only)"
+NO_CONTACT = "Wikipedia needs a contact address: set STUDYGPT_LIBRARY_CONTACT (an email or a web page)"
+_POLITE_DELAY_S = 1.0  # refresh runs one source at a time; this keeps us far below every source's limit
 MAX_BYTES = 1_500_000
 _TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 WIKI_API = "https://en.wikipedia.org/w/api.php"
@@ -20,6 +23,12 @@ _BLANKS = re.compile(r"\n{3,}")
 
 class FetchError(Exception):
     pass
+
+
+def user_agent(contact: str | None) -> str:
+    """Wikimedia's robot policy (https://w.wiki/4wJS) wants automated clients to say who runs them."""
+    who = " ".join((contact or "").split())
+    return f"StudyGPT-Library/1.0 ({who or 'educational study app; open-licensed content only'})"
 
 
 def clean_markdown(raw: str) -> str:
@@ -62,7 +71,11 @@ async def fetch_markdown(client: httpx.AsyncClient, src: Source) -> str:
 
 async def fetch_source(src: Source) -> str:
     """Default fetcher used in production: returns the cleaned text of one source."""
-    async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=_TIMEOUT, follow_redirects=True) as client:
+    contact = get_settings().library_contact
+    if src.kind == "wikipedia" and not (contact or "").strip():
+        raise FetchError(NO_CONTACT)  # it would be refused: do not send the request at all
+    await asyncio.sleep(_POLITE_DELAY_S)
+    async with httpx.AsyncClient(headers={"User-Agent": user_agent(contact)}, timeout=_TIMEOUT, follow_redirects=True) as client:
         if src.kind == "wikipedia":
             return await fetch_wikipedia(client, src)
         if src.kind == "markdown":

@@ -23,7 +23,8 @@ TECHNIQUES = {
 class Facts:
     cards_due: int = 0
     open_tasks: tuple[tuple[str, str], ...] = ()  # (plan id, text), nearest exam first
-    exam_days: int | None = None
+    exam_days: int | None = None  # days until the exam of the plan that owns the first open task
+    goal_met: bool = False
     weak_topics: tuple[tuple[str, float], ...] = ()  # (topic, accuracy), weakest first
     goal_minutes: int = 30
     today_minutes: float = 0
@@ -47,12 +48,13 @@ def next_action(f: Facts) -> dict:
         task = _action("plan", text, "This is the next open task in your study plan for today.", f"/plans/{plan_id}",
                        "Open my plan", "active-recall")
     if f.open_tasks and f.exam_days is not None and f.exam_days <= EXAM_SOON_DAYS:
-        return {**task, "why": f"Your exam is in {_n(f.exam_days, 'day')}, so today's plan comes first."}
+        return {**task, "why": ("Your exam is today" if f.exam_days == 0 else f"Your exam is in {_n(f.exam_days, 'day')}")
+                + ", so today's plan comes first."}
     if f.cards_due:
         return _action("review", f"Review {_n(f.cards_due, 'due flashcard')}",
                        "These cards are due now. Each day you wait, more of them slip.", "/flashcards", "Start review",
                        "spaced-repetition")
-    if len(f.weak_topics) >= 2 and f.today_minutes >= f.goal_minutes:
+    if len(f.weak_topics) >= 2 and f.goal_met:
         a, b = f.weak_topics[0][0], f.weak_topics[1][0]
         return _action("mix", f"Mix {a} and {b} in one quiz", "You reached today's goal. These are your two weakest topics.",
                        "/quiz", "Make a quiz", "interleaving")
@@ -66,8 +68,8 @@ def next_action(f: Facts) -> dict:
         return _action("start", "Add your first study material",
                        "Upload notes or a chapter, and the coach can start from what you are studying.", "/documents",
                        "Add a document", "active-recall")
-    left = f.goal_minutes - f.today_minutes
-    if left > 0:
+    if not f.goal_met:
+        left = f.goal_minutes - f.today_minutes
         return _action("focus", f"Study for {_n(max(1, round(left)), 'more minute')}",
                        f"That completes today's goal of {_n(f.goal_minutes, 'minute')}.", "/focus", "Start the timer", "pomodoro")
     return _action("done", "You are done for today", "Goal reached and nothing is due. Rest counts too, or test yourself once more.",

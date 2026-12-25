@@ -38,7 +38,7 @@ export default function FocusPage() {
   const [history, setHistory] = useState<FocusSession[] | null>(null);
   const [todayTasks, setTodayTasks] = useState<PlanDay | null>(null);
   const [planId, setPlanId] = useState<string | null>(null);
-  const [notificationsOn, setNotificationsOn] = useState(false);
+  const [notificationsOn, setNotificationsOn] = useState(() => typeof Notification !== "undefined" && Notification.permission === "granted");
   const startedAt = useRef<number>(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -56,7 +56,6 @@ export default function FocusPage() {
         }
       }
     }).catch(() => {});
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") setNotificationsOn(true);
   }, []);
 
   const clearTimer = useCallback(() => {

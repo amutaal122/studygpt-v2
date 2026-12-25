@@ -27,6 +27,12 @@ Supabase's default "Magic Link" email contains a **link, not a code**. To email 
 ## Frontend env (`frontend/.env.local`, see `.env.example`)
 `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (publishable key only).
 
+## Students only
+`STUDYGPT_STUDENTS_ONLY=true` trusts the email address in the token, so:
+- Keep **Confirm email** on in Supabase, and turn off sign-in providers you do not use. As a second line of defence the
+  API accepts an address only from an emailed code or link sign-in (the token's `amr` claim), never from a password.
+- `.edu.xx` and `.ac.xx` are trusted as a class. If a country lets anyone register one, such a domain gets in.
+
 ## Known trade-offs
 - The session is kept in browser storage by supabase-js, so an XSS bug would expose it. Answers are rendered as
   Markdown with raw HTML disabled; keep it that way. Moving to cookie sessions (`@supabase/ssr`) is a later hardening.

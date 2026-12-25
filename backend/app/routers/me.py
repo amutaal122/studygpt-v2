@@ -1,6 +1,8 @@
 import json
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,7 +13,7 @@ from app.db import get_session
 from app.entitlements import requests_today, tokens_used_this_month
 from app.levels import Level
 from app.llm.byo import list_keys
-from app.models import User
+from app.models import Document, User
 from app.schemas import UsageOut
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -65,6 +67,17 @@ async def export_my_data(user: User = Depends(get_current_user), session: AsyncS
     data = await export_data(session, user)
     return Response(json.dumps(data, ensure_ascii=False, indent=2), media_type="application/json",
                     headers={"Content-Disposition": 'attachment; filename="studygpt-data.json"', "Cache-Control": "no-store"})
+
+
+@router.get("/files/{document_id}")
+async def download_my_file(document_id: str, user: User = Depends(get_current_user),
+                           session: AsyncSession = Depends(get_session)):
+    """An uploaded original, for its owner only. Open to blocked accounts too: it is their file."""
+    doc = await session.get(Document, document_id)
+    if doc is None or doc.user_id != user.id or not doc.storage_path or not Path(doc.storage_path).is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    return FileResponse(doc.storage_path, filename=doc.filename, media_type="application/octet-stream",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 class DeleteDataIn(BaseModel):

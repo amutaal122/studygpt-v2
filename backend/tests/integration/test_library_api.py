@@ -99,3 +99,34 @@ async def test_chat_uses_the_library_only_when_asked(pg_sessionmaker, tmp_path):
             assert cite["url"] == "https://en.wikipedia.org/wiki/Photosynthesis" and cite["license"] == "CC BY-SA 4.0"
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_health_names_problem_sources_but_not_the_error(pg_sessionmaker, tmp_path):
+    await _seed_library(pg_sessionmaker)
+    async with pg_sessionmaker() as s:
+        s.add(LibrarySource(slug="broken", kind="wikipedia", title="Broken", subject="Biology", url="https://x", license="l",
+                            license_url="https://y", attribution="a", status="failed", error="HTTPStatusError: secret detail"))
+        await s.commit()
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, []) as c:
+            assert (await c.get("/library/health")).status_code == 401
+            r = await c.get("/library/health", headers=hdr())
+            assert r.json() == {"ready": 1, "total": 2, "last_updated": None,
+                                "problems": [{"title": "Broken", "serving_older_copy": False}]}
+            assert "secret" not in r.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+async def test_search_is_rate_limited_per_student(pg_sessionmaker, tmp_path):
+    from app.ratelimit import MemoryLimiter, get_limiter
+
+    limiter = MemoryLimiter()
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [], library_searches_per_minute=2) as c:
+            app.dependency_overrides[get_limiter] = lambda: limiter
+            codes = [(await c.get("/library/search", params={"q": "cells"}, headers=hdr())).status_code for _ in range(3)]
+            assert codes == [200, 200, 429]
+            assert (await c.get("/library/search", params={"q": "cells"}, headers=hdr("bob"))).status_code == 200
+    finally:
+        app.dependency_overrides.clear()

@@ -33,3 +33,29 @@ async def test_refresh_indexes_skips_unchanged_updates_changed_and_isolates_fail
         assert third == {"updated": 1, "skipped": 2, "failed": 0}
         n = (await s.execute(select(func.count(LibraryChunk.id)))).scalar_one()
         assert n >= 3
+
+
+async def test_a_database_error_or_past_failure_does_not_stick(pg_sessionmaker):
+    """A bad row must not abort the sources after it, and a source that recovers loses its error."""
+    from sqlalchemy import select
+
+    from app.library.refresh import refresh_all
+    from app.library.sources import SOURCES
+    from app.models import LibrarySource
+    from tests.integration.test_search import EMB
+
+    three, mode = SOURCES[:3], {"bad": "Broken \x00 text for the database."}
+
+    async def fetch(src):
+        return mode["bad"] if src is three[0] and mode["bad"] else f"{src.title} is a subject students study in school."
+
+    async with pg_sessionmaker() as s:
+        assert await refresh_all(s, EMB, fetch, three) == {"updated": 2, "skipped": 0, "failed": 1}
+        mode["bad"] = None
+        assert await refresh_all(s, EMB, fetch, three) == {"updated": 1, "skipped": 2, "failed": 0}
+        row = (await s.execute(select(LibrarySource).where(LibrarySource.slug == three[1].slug))).scalar_one()
+        row.error = "TimeoutError: once"
+        await s.commit()
+        assert (await refresh_all(s, EMB, fetch, three))["skipped"] == 3
+    async with pg_sessionmaker() as s:
+        assert all(e is None for e in (await s.execute(select(LibrarySource.error))).scalars())

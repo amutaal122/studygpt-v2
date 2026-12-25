@@ -23,8 +23,21 @@ TEST_URL = f"postgresql+asyncpg://studygpt:studygpt@localhost:5432/{TEST_DB}"
 BACKEND = Path(__file__).resolve().parents[2]
 
 
+async def _connect(dsn: str, **kw) -> asyncpg.Connection:
+    """Docker Desktop on Windows drops some new connections when memory is short. Retry only opening one:
+    an error on an open connection still fails the test."""
+    for attempt in range(5):
+        try:
+            return await asyncpg.connect(dsn, **kw)
+        except ConnectionResetError:
+            if attempt == 4:
+                raise
+            await asyncio.sleep(0.5 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
 async def _recreate_db() -> None:
-    conn = await asyncpg.connect(ADMIN_DSN, timeout=20)
+    conn = await _connect(ADMIN_DSN, timeout=20)
     try:
         await conn.execute(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)")
         await conn.execute(f"CREATE DATABASE {TEST_DB}")
@@ -45,13 +58,18 @@ def pg_database():
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"Postgres not reachable ({e!s}); run `docker compose up -d db redis`")
     result = alembic("upgrade", "head")
+    for _ in range(3):
+        if "ConnectionResetError" not in result.stderr:
+            break
+        result = alembic("upgrade", "head")  # see _connect; migrations run in one transaction, so this is safe
     assert result.returncode == 0, result.stderr
     return TEST_URL
 
 
 @pytest_asyncio.fixture
 async def pg_sessionmaker(pg_database):
-    engine = create_async_engine(pg_database, poolclass=NullPool)
+    engine = create_async_engine(pg_database, poolclass=NullPool,
+                                 async_creator=lambda: _connect(pg_database.replace("+asyncpg", "")))
     maker = async_sessionmaker(engine, expire_on_commit=False)
     # clean tables between tests, keep schema
     async with engine.begin() as conn:

@@ -1,6 +1,7 @@
 import asyncio
 
 from celery import Celery
+from celery.schedules import crontab
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import get_settings
@@ -13,8 +14,10 @@ _settings = get_settings()
 celery_app = Celery("studygpt", broker=_settings.redis_url, backend=_settings.redis_url)
 celery_app.conf.task_acks_late = True
 celery_app.conf.worker_prefetch_multiplier = 1
+celery_app.conf.task_routes = {"refresh_library": {"queue": "library"}}  # its own worker, see docker-compose.yml
 celery_app.conf.beat_schedule = {
-    "refresh-library-daily": {"task": "refresh_library", "schedule": 24 * 60 * 60},
+    # A clock time, not "every 24 hours": an interval restarts with beat, so frequent restarts could skip it forever.
+    "refresh-library-daily": {"task": "refresh_library", "schedule": crontab(hour=2, minute=0)},  # UTC
 }
 
 

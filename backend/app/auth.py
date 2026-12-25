@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import User
-from app.students import sync_student
+from app.students import proven_email, sync_student
 
 _bearer = HTTPBearer(auto_error=False)
 _ASYMMETRIC = ["ES256", "RS256"]
@@ -39,6 +39,13 @@ async def decode_token(token: str, settings: Settings) -> dict:
     raise jwt.InvalidAlgorithmError("unsupported token algorithm")
 
 
+def _sync_email(user: User, email: str | None) -> bool:
+    if not email or user.email == email:
+        return False
+    user.email = email
+    return True
+
+
 async def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     session: AsyncSession = Depends(get_session),
@@ -55,11 +62,11 @@ async def get_current_user(
     user = await session.get(User, claims["sub"])
     if user is None:
         user = User(id=claims["sub"], email=claims.get("email"), plan_code="free", is_student=False)
-        sync_student(user, claims.get("email"), settings)
+        sync_student(user, proven_email(claims), settings)
         session.add(user)
         await session.commit()
         await session.refresh(user)
-    elif sync_student(user, claims.get("email"), settings):
+    elif sync_student(user, proven_email(claims), settings) | _sync_email(user, claims.get("email")):
         await session.commit()
         await session.refresh(user)
     return user

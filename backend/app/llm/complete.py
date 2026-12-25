@@ -13,9 +13,10 @@ class Completion:
     text: str
     model: str
     usage: Usage
+    truncated: bool = False
 
 
-def _estimate(n_chars: int) -> int:
+def estimate(n_chars: int) -> int:
     return max(1, n_chars // 4)
 
 
@@ -34,8 +35,8 @@ async def complete(router: LLMRouter, messages: list[dict], *, max_tokens: int =
             parts.append(item)
     text = "".join(parts)
     if usage is None:
-        usage = Usage(_estimate(sum(len(m["content"]) for m in messages)), _estimate(len(text)), estimated=True)
-    return Completion(text, model, usage)
+        usage = Usage(estimate(sum(len(m["content"]) for m in messages)), estimate(len(text)), estimated=True)
+    return Completion(text, model, usage, truncated=usage.truncated or usage.tokens_out >= max_tokens)
 
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)

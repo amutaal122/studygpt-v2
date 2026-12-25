@@ -8,6 +8,7 @@ from app.ingestion.embedder import Embedder, get_embedder
 from app.library.connectors import fetch_source
 from app.library.ingest import Fetch, ingest_source, upsert_sources
 from app.library.sources import SOURCES, Source
+from app.models import LibrarySource
 
 log = logging.getLogger("studygpt.library")
 
@@ -15,9 +16,11 @@ log = logging.getLogger("studygpt.library")
 async def refresh_all(session: AsyncSession, embedder: Embedder, fetch: Fetch = fetch_source,
                       sources: tuple[Source, ...] = SOURCES, max_chars: int = 1500) -> dict[str, int]:
     rows = await upsert_sources(session, sources)
+    ids = {slug: row.id for slug, row in rows.items()}  # one failure rolls back and expires every loaded row
     counts = {"updated": 0, "skipped": 0, "failed": 0}
     for src in sources:
-        counts[await ingest_source(session, rows[src.slug], src, embedder, fetch, max_chars)] += 1
+        row = await session.get(LibrarySource, ids[src.slug])
+        counts[await ingest_source(session, row, src, embedder, fetch, max_chars)] += 1
     log.info("library refresh: %s", counts)
     return counts
 

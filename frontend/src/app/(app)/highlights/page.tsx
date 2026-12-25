@@ -2,7 +2,7 @@
 
 import { Download, Highlighter, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { btnPrimary, ErrorBox, errorMessage, Page, Spinner, when } from "@/components/ui";
+import { btnPrimary, ErrorBox, errorMessage, Page, Spinner } from "@/components/ui";
 import {
   type Doc,
   type Highlight,

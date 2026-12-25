@@ -15,10 +15,10 @@ def test_priority_order():
     assert kind(open_tasks=TASK, exam_days=3, cards_due=9, weak_topics=WEAK) == "plan"
     assert kind(open_tasks=TASK, exam_days=30, cards_due=9, weak_topics=WEAK) == "review"
     assert kind(open_tasks=TASK, exam_days=30, weak_topics=WEAK) == "weak"
-    assert kind(weak_topics=WEAK, today_minutes=30) == "mix"
+    assert kind(weak_topics=WEAK, goal_met=True) == "mix"
     assert kind(open_tasks=TASK, exam_days=30) == "plan"
     assert kind(today_minutes=10) == "focus"
-    assert kind(today_minutes=30) == "done"
+    assert kind(today_minutes=30, goal_met=True) == "done"
     assert next_action(Facts())["kind"] == "start"
 
 

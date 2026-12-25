@@ -43,6 +43,13 @@ def is_student_email(email: str | None, settings: Settings) -> bool:
     return _academic(labels)
 
 
+def proven_email(claims: dict) -> str | None:
+    """The address, only if this sign-in went through its mailbox (an emailed code or link). A password sign-up proves
+    nothing when a Supabase project has "Confirm email" off, so it does not count, whatever the project's settings."""
+    methods = {m.get("method") for m in claims.get("amr") or [] if isinstance(m, dict)}
+    return claims.get("email") if methods & {"otp", "magiclink"} else None
+
+
 def sync_student(user: User, email: str | None, settings: Settings) -> bool:
     """Re-check on every request, so a changed address or a shortened allowlist takes effect at once.
     Returns True when the row changed."""

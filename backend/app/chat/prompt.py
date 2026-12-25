@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+from app.chat.language import language_rule
 from app.levels import level_rules, mode_rules
 from app.retrieval import Hit
 
@@ -68,6 +69,8 @@ def build_messages(question: str, hits: list[Hit], history: list[tuple[str, str]
         system += f"\n\n{lv}"
     if mr := mode_rules(mode):
         system += f"\n\n{mr}"
+    if lr := language_rule(question):
+        system += f"\n\n{lr}"
     if use_sources and library:
         system += f"\n\n{LIBRARY_NOTE}"
     if use_sources:

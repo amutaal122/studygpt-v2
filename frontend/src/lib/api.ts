@@ -10,7 +10,11 @@ export type Source = {
   page: number | null;
   heading: string | null;
   snippet?: string;
+  library?: boolean;
+  url?: string;
+  license?: string;
 };
+export type Verification = { status: "supported" | "flagged" | "unavailable"; revised: boolean; unsupported: string[] };
 export type Conversation = { id: string; title: string; updated_at: string };
 export type Doc = {
   id: string;
@@ -169,6 +173,7 @@ export type StudyStats = {
   daily_breakdown: { date: string; minutes: number }[];
   heatmap: { date: string; minutes: number }[];
 };
+export type LibraryHealth = { ready: number; total: number; last_updated: string | null; problems: { title: string; serving_older_copy: boolean }[] };
 export type Coach = {
   goal: { minutes: number; today_minutes: number; met: boolean; streak_days: number };
   action: { kind: string; title: string; why: string; href: string; button: string; technique: { name: string; how: string } };
@@ -245,6 +250,7 @@ export type StoredMessage = {
   kind: string;
   citations: Source[];
   suggestions: string[] | null;
+  verification?: Verification | null;
 };
 
 /** An API error with a message that is safe to show the student. */
@@ -288,10 +294,23 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
+/** Download one of the student's own uploads (needs the sign-in header, so a plain link will not do). */
+export async function fetchMyFile(documentId: string): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/me/files/${encodeURIComponent(documentId)}`, { headers: await authHeader() });
+  } catch {
+    throw new ApiError(0, "Cannot reach the server. Check your connection and try again.");
+  }
+  if (!res.ok) throw await toError(res);
+  return res.blob();
+}
+
 export type ChatEvent =
   | { event: "meta"; data: { conversation_id: string; grounding: string; sources: Source[] } }
   | { event: "token"; data: { text: string } }
-  | { event: "done"; data: { message_id: string; kind: string; citations: Source[]; invalid_citations: number[]; warning?: string } }
+  | { event: "done"; data: { message_id: string; kind: string; citations: Source[]; invalid_citations: number[]; warning?: string; content?: string; verification?: Verification } }
+  | { event: "checking"; data: { message_id: string; citations: Source[] } }
   | { event: "error"; data: { code: string; message: string } };
 
 export type ChatBody = {

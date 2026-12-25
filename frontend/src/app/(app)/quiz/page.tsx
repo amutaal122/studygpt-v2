@@ -267,7 +267,7 @@ function Taking({ quiz, subset, pace, onDone, onExit }: { quiz: Quiz; subset: bo
       setError(errorMessage(e));
       setBusy(false);
     }
-  }, [quiz, subset, answers, answered, onDone, refreshUsage]);
+  }, [quiz, subset, answers, answered, onDone, openedAt, refreshUsage]);
 
   useEffect(() => {
     if (deadline === null) return;

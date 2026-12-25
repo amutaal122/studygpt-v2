@@ -16,6 +16,7 @@ from app.routers.study_sessions import seconds_by_day
 
 router = APIRouter(prefix="/coach", tags=["coach"])
 FORECAST_DAYS = 7
+MAX_PLANS = 20
 
 
 class GoalIn(BaseModel):
@@ -35,6 +36,7 @@ async def coach(user: User = Depends(get_current_user), session: AsyncSession = 
     today = now.date()
     seconds = await seconds_by_day(session, user.id)
     goal = user.daily_goal_minutes
+    met = seconds.get(today, 0) >= goal * 60  # whole seconds, the same test the streak uses
     today_min = round(seconds.get(today, 0) / 60, 1)
 
     due_day = cast(func.timezone("UTC", Card.due_at), Date)
@@ -48,18 +50,21 @@ async def coach(user: User = Depends(get_current_user), session: AsyncSession = 
         Card.user_id == user.id, Card.due_at <= now))).scalar_one()
 
     plans = (await session.execute(select(StudyPlan).where(StudyPlan.user_id == user.id, StudyPlan.exam_date >= today)
-                                   .order_by(StudyPlan.exam_date).limit(3))).scalars().all()
-    tasks = tuple((p.id, t["text"]) for p in plans for d in p.days if d["date"] == today.isoformat()
-                  for t in d["tasks"] if not t["done"])
+                                   .order_by(StudyPlan.exam_date).limit(MAX_PLANS))).scalars().all()
+    open_ = [(p, t["text"]) for p in plans for d in p.days if d["date"] == today.isoformat()
+             for t in d["tasks"] if not t["done"]]
+    tasks = tuple((p.id, text) for p, text in open_)
+    task_exam_days = (open_[0][0].exam_date - today).days if open_ else None
     exam = {"plan_id": plans[0].id, "title": plans[0].title, "days_left": (plans[0].exam_date - today).days} if plans else None
 
     has_docs = (await session.execute(select(Document.id).where(Document.user_id == user.id).limit(1))).first() is not None
+    has_cards = (await session.execute(select(Card.id).where(Card.user_id == user.id).limit(1))).first() is not None
     weak = weak_topics(await topic_scores(user=user, session=session))
-    action = next_action(Facts(cards_due=due_now, open_tasks=tasks, exam_days=exam["days_left"] if exam else None,
+    action = next_action(Facts(cards_due=due_now, open_tasks=tasks, exam_days=task_exam_days, goal_met=met,
                                weak_topics=weak, goal_minutes=goal, today_minutes=today_min,
-                               has_material=has_docs or bool(per_day)))
+                               has_material=has_docs or has_cards))
     return {
-        "goal": {"minutes": goal, "today_minutes": today_min, "met": today_min >= goal,
+        "goal": {"minutes": goal, "today_minutes": today_min, "met": met,
                  "streak_days": streak({d for d, s in seconds.items() if s >= goal * 60}, today)},
         "action": action, "exam": exam, "forecast": forecast,
         "weak_topics": [{"topic": t, "accuracy": a} for t, a in weak[:3]],

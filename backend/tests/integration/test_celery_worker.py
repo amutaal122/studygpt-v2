@@ -46,8 +46,11 @@ async def test_worker_processes_enqueued_document(pg_sessionmaker, tmp_path):
         status = None
         for _ in range(60):  # up to ~60s for worker boot + task
             await asyncio.sleep(1)
-            async with pg_sessionmaker() as s:
-                status = (await s.get(Document, "wd1")).status
+            try:
+                async with pg_sessionmaker() as s:
+                    status = (await s.get(Document, "wd1")).status
+            except ConnectionError:  # Docker Desktop drops the odd connection when the machine is short on memory
+                continue
             if status in ("ready", "failed"):
                 break
         async with pg_sessionmaker() as s:

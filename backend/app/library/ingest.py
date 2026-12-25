@@ -56,11 +56,12 @@ async def upsert_sources(session: AsyncSession, sources: tuple[Source, ...] = SO
 async def ingest_source(session: AsyncSession, row: LibrarySource, src: Source, embedder: Embedder,
                         fetch: Fetch, max_chars: int = 1500) -> str:
     """Returns 'skipped' (unchanged), 'updated' or 'failed'. Never raises."""
+    row_id = row.id  # kept: the rollback below expires `row`
     try:
         text = await fetch(src)
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         if row.status == "ready" and row.content_hash == digest:
-            row.fetched_at = datetime.now(timezone.utc)
+            row.fetched_at, row.error = datetime.now(timezone.utc), None
             await session.commit()
             return "skipped"
         chunks = chunk_blocks(text_to_blocks(text), max_chars=max_chars)
@@ -80,7 +81,7 @@ async def ingest_source(session: AsyncSession, row: LibrarySource, src: Source, 
     except Exception as e:  # noqa: BLE001  one bad source must not stop the rest
         log.warning("library: %s failed: %s", src.slug, type(e).__name__)
         await session.rollback()
-        row = await session.get(LibrarySource, row.id)
+        row = await session.get(LibrarySource, row_id)
         if row is not None:
             row.error = f"{type(e).__name__}: {e}"[:500]
             if row.status != "ready":  # keep serving the previous good copy if there is one

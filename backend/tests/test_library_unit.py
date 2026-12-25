@@ -109,3 +109,23 @@ def test_fetch_failure_is_reported_not_raised(exc):
         raise exc
 
     assert asyncio.run(ingest_source(_Session(), _Row("pending"), SOURCES[0], HashEmbedder(1024), fetch)) == "failed"
+
+
+async def test_wikipedia_is_not_contacted_without_a_contact(monkeypatch):
+    from app.config import get_settings
+    from app.library import connectors
+
+    def _no_network(*a, **k):
+        raise AssertionError("must not open a connection")
+
+    monkeypatch.setattr(get_settings(), "library_contact", " ")
+    monkeypatch.setattr(connectors.httpx, "AsyncClient", _no_network)
+    with pytest.raises(connectors.FetchError, match="STUDYGPT_LIBRARY_CONTACT"):
+        await connectors.fetch_source(next(s for s in SOURCES if s.kind == "wikipedia"))
+
+
+def test_user_agent_is_one_line_and_names_the_contact():
+    from app.library.connectors import user_agent
+
+    assert user_agent("a@b.example\r\nX-Evil: 1") == "StudyGPT-Library/1.0 (a@b.example X-Evil: 1)"
+    assert "educational" in user_agent(None)

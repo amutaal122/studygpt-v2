@@ -22,7 +22,7 @@ export function Study({ deckId }: { deckId?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(0);
-  const openedAt = useRef(Date.now());
+  const openedAt = useRef(0);
   const reviewedRef = useRef(0);
   const flush = useCallback(() => {
     if (reviewedRef.current === 0) return;
@@ -31,6 +31,7 @@ export function Study({ deckId }: { deckId?: string }) {
     openedAt.current = Date.now();
   }, [deckId]);
   useEffect(() => { if (queue !== null && queue.length === 0) flush(); }, [queue, flush]);
+  useEffect(() => { openedAt.current = Date.now(); }, []);
   useEffect(() => () => flush(), [flush]);
 
   useEffect(() => {

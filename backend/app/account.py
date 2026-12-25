@@ -5,6 +5,7 @@ and "delete my data, start over" cannot be used to reset a monthly quota.
 """
 import datetime as dt
 import decimal
+import logging
 from pathlib import Path
 
 import anyio
@@ -15,6 +16,8 @@ from app.models import (
     Card, Conversation, Deck, Document, FocusSession, Highlight, Message, Note, Quiz, QuizAnswer, QuizAttempt, QuizBookmark,
     QuizQuestion, Review, ShareLink, StudyPlan, StudySession, Summary, User, UserApiKey,
 )
+
+log = logging.getLogger("studygpt.account")
 
 # Columns never exported: file locations on the server and the search vectors.
 _SKIP = {"storage_path", "embedding", "key_encrypted", "user_id"}
@@ -62,6 +65,8 @@ async def export_data(session: AsyncSession, user: User) -> dict:
     return {
         "exported_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "account": {"id": uid, "email": user.email, "plan": user.plan_code, "level": user.level,
+                    "daily_goal_minutes": user.daily_goal_minutes, "student_email": user.student_email,
+                    "student_verified_at": _value(user.student_verified_at),
                     "created_at": _value(user.created_at)},
         "documents": await _all(session, Document, Document.user_id == uid, order=Document.created_at),
         "conversations": convs,
@@ -78,7 +83,7 @@ async def export_data(session: AsyncSession, user: User) -> dict:
         "flashcard_reviews": await _all(session, Review, Review.user_id == uid),
         "share_links": await _all(session, ShareLink, ShareLink.user_id == uid),
         "own_api_keys": [{"provider": k.provider, "hint": k.hint} for k in keys],  # the keys themselves are never exported
-        "notes_on_export": "Uploaded files are not included; download them from the Documents page before deleting.",
+        "notes_on_export": "Uploaded files are not included; use \"Download my files\" before deleting.",
     }
 
 
@@ -118,5 +123,8 @@ async def delete_data(session: AsyncSession, user: User) -> dict:
     user.level = None
     await session.commit()
     for p in paths:  # after the commit: a failed file removal must not bring rows back
-        await anyio.to_thread.run_sync(lambda p=p: p.unlink(missing_ok=True))
+        try:
+            await anyio.to_thread.run_sync(lambda p=p: p.unlink(missing_ok=True))
+        except OSError as e:  # one locked file must not leave the others behind
+            log.error("delete-data: could not remove %s: %s", p.name, type(e).__name__)
     return counts
