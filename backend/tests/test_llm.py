@@ -149,3 +149,10 @@ async def test_openai_compat_ignores_garbage_lines_and_raises_on_stream_error_pa
 
     with pytest.raises(ProviderError):
         await run(provider(err))
+
+
+async def test_a_rejected_key_falls_back_to_the_next_provider():
+    bad = FakeProvider("groq", fail_before=ProviderError("groq returned HTTP 401", retryable=False, status=401))
+    router = LLMRouter([bad, FakeProvider("gemini", tokens=["ok"])])
+    out = [x async for x in router.stream([{"role": "user", "content": "q"}])]
+    assert out[0].provider == "gemini" and "ok" in out

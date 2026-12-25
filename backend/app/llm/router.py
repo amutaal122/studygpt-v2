@@ -62,7 +62,7 @@ class LLMRouter:
                 await agen.aclose()
                 continue
             except ProviderError as e:
-                if not e.retryable:
+                if not e.retryable and e.status not in (401, 403):  # a rejected key is this provider's problem only
                     raise
                 self._trip(provider, str(e))
                 continue
