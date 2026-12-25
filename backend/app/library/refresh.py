@@ -14,13 +14,14 @@ log = logging.getLogger("studygpt.library")
 
 
 async def refresh_all(session: AsyncSession, embedder: Embedder, fetch: Fetch = fetch_source,
-                      sources: tuple[Source, ...] = SOURCES, max_chars: int = 1500) -> dict[str, int]:
+                      sources: tuple[Source, ...] = SOURCES, max_chars: int = 1500,
+                      embed_lock: asyncio.Lock | None = None) -> dict[str, int]:
     rows = await upsert_sources(session, sources)
     ids = {slug: row.id for slug, row in rows.items()}  # one failure rolls back and expires every loaded row
     counts = {"updated": 0, "skipped": 0, "failed": 0}
     for src in sources:
         row = await session.get(LibrarySource, ids[src.slug])
-        counts[await ingest_source(session, row, src, embedder, fetch, max_chars)] += 1
+        counts[await ingest_source(session, row, src, embedder, fetch, max_chars, embed_lock)] += 1
     log.info("library refresh: %s", counts)
     return counts
 

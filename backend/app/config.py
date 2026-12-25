@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # Sent to Wikipedia in the User-Agent, as its robot policy asks: an email or a page about this app. It becomes
     # visible to them, so nothing is sent by default and Wikipedia sources stay off until it is set.
     library_contact: str | None = None
+    # Only with ingestion_mode "inline": the API refreshes the library itself when the last refresh is over a day old.
+    library_daily_refresh: bool = True
     embedding_dim: int = 1024  # BGE-M3
     embedder_backend: str = "sentence-transformers"  # "hash" is for tests only: it is not semantic
     embedder_model: str = "BAAI/bge-m3"  # or "google/embeddinggemma-2" (768-dim; needs a vector(768) migration)

@@ -34,6 +34,7 @@ class InlineIngestion:
         self._maker, self._settings, self._delay = maker, settings, retry_delay_s
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._task: asyncio.Task | None = None
+        self.embed_lock = asyncio.Lock()  # shared with the library refresh: one heavy embedding job at a time
 
     def enqueue(self, document_id: str) -> None:
         self._queue.put_nowait(document_id)
@@ -60,7 +61,8 @@ class InlineIngestion:
             document_id = await self._queue.get()
             for attempt in range(1, _ATTEMPTS + 1):
                 try:
-                    await process(self._maker, document_id, self._settings)
+                    async with self.embed_lock:
+                        await process(self._maker, document_id, self._settings)
                     break
                 except Exception:  # noqa: BLE001  one document (or a dropped connection) must not end the loop
                     log.exception("ingest: document %s, attempt %d of %d", document_id, attempt, _ATTEMPTS)

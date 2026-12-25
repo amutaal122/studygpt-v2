@@ -1,4 +1,5 @@
 import asyncio
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -7,16 +8,37 @@ from app.library.ingest import text_to_blocks
 from app.library.sources import SOURCES
 
 
+US_GOV = "Public domain (US government work)"
+LICENSE_BY_HOST = {
+    "en.wikipedia.org": "CC BY-SA 4.0",
+    "developer.mozilla.org": "CC BY-SA 2.5",
+    "intro.quantecon.org": "CC BY-SA 4.0",
+    "openintro-ims.netlify.app": "CC BY-SA 3.0",
+    "history.state.gov": "CC0 1.0",
+    "www.archives.gov": "CC0 1.0",
+    "www.energy.gov": US_GOV,
+    "www.genome.gov": US_GOV,
+    "training.seer.cancer.gov": US_GOV,
+    "www.bls.gov": US_GOV,
+}
+
+
 def test_source_list_is_sane():
     slugs = [s.slug for s in SOURCES]
     assert len(slugs) == len(set(slugs)) >= 15
     for s in SOURCES:
-        assert s.kind in {"wikipedia", "markdown"}
+        assert s.kind in {"wikipedia", "markdown", "html"}
         assert s.url.startswith("https://") and s.license_url.startswith("https://")
         assert s.license and s.attribution and s.title and s.subject and s.fetch_ref
-        assert s.license in {"CC BY-SA 4.0", "CC BY-SA 2.5"}
+        # each site's own licence, checked by hand; a new site or licence has to be added here on purpose
+        assert s.license == LICENSE_BY_HOST[urlsplit(s.url).netloc], s.slug
         if s.kind == "markdown":
             assert s.fetch_ref.startswith("https://raw.githubusercontent.com/mdn/content/")
+            assert s.url.startswith("https://developer.mozilla.org/en-US/docs/")
+        elif s.kind == "html":
+            assert s.fetch_ref == s.url  # students are shown the very page the text came from
+        else:
+            assert s.url.startswith("https://en.wikipedia.org/wiki/")
     assert {"Biology", "Physics", "Maths", "Chemistry", "History", "Economics", "Computing"} <= {s.subject for s in SOURCES}
 
 

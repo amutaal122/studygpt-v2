@@ -16,6 +16,7 @@ from app.db import get_sessionmaker
 from app.routers import chat, coach, documents, flashcards, focus, global_search, guides, highlights, keys, library, me, notes, plans, progress, quizzes, search, shares, study_sessions, summaries, today
 from app.ingestion.embedder import get_embedder
 from app.ingestion.inline import InlineIngestion
+from app.library.daily import DailyRefresh, enabled as daily_refresh_enabled
 from app.seed import seed_plans
 
 
@@ -29,7 +30,12 @@ async def lifespan(app: FastAPI):
     if inline:
         app.state.ingestion = inline
         await inline.start()
+    daily = DailyRefresh(get_sessionmaker(), s, inline.embed_lock) if inline and daily_refresh_enabled(s) else None
+    if daily:
+        daily.start()
     yield
+    if daily:
+        await daily.stop()
     if inline:
         await inline.stop()
     warm.cancel()

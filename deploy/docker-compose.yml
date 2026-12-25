@@ -1,0 +1,107 @@
+# Production on one server (8 GB RAM). Guide: docs/DEPLOY.md
+#   cd deploy && docker compose up -d --build
+name: studygpt
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data  # certificates
+    depends_on: [frontend, backend]
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+      args:  # built into the pages, so rebuild after changing them
+        NEXT_PUBLIC_API_URL: https://${DOMAIN}/api
+        NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in deploy/.env}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_PUBLISHABLE_KEY:?set SUPABASE_PUBLISHABLE_KEY in deploy/.env}
+    mem_limit: 512m
+    restart: unless-stopped
+
+  migrate:
+    image: studygpt-backend
+    build: ../backend
+    command: python -m alembic upgrade head
+    environment: &db-url
+      STUDYGPT_DATABASE_URL: postgresql+asyncpg://studygpt:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/studygpt
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  backend:
+    image: studygpt-backend
+    build: ../backend
+    # One process only: uploads and the daily library refresh run inside it. Only Caddy can reach this port, and Caddy
+    # replaces any X-Forwarded-For a visitor sends, so the address used for rate limits can be trusted.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips "*"
+    env_file: .env
+    environment:
+      <<: *db-url
+      STUDYGPT_REDIS_URL: redis://redis:6379/0
+      STUDYGPT_CORS_ORIGINS: '["https://${DOMAIN}"]'
+      STUDYGPT_JWT_JWKS_URL: ${SUPABASE_URL}/auth/v1/.well-known/jwks.json
+      STUDYGPT_JWT_ISSUER: ${SUPABASE_URL}/auth/v1
+      STUDYGPT_INGESTION_MODE: inline
+      STUDYGPT_UPLOAD_DIR: /srv/uploads
+    volumes:
+      - uploads:/srv/uploads
+      - models:/home/app/.cache/huggingface  # about 2.3 GB, downloaded once
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    mem_limit: 5g
+    restart: unless-stopped
+
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: studygpt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: studygpt
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "studygpt", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save "" --maxmemory 128mb --maxmemory-policy volatile-lru
+    restart: unless-stopped
+
+  backup:
+    image: pgvector/pgvector:pg17
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: studygpt
+      PGDATABASE: studygpt
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - uploads:/uploads:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  pgdata:
+  uploads:
+  models:

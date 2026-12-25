@@ -13,6 +13,13 @@ python -m app.library.refresh          # or refresh it once, now
 pytest                                 # unit + integration (integration auto-skips without Postgres/Redis)
 ```
 
+## Daily library refresh
+
+With `STUDYGPT_INGESTION_MODE=inline` the API refreshes the shared library itself, so the `library` profile above is not
+needed. It checks a minute after startup and then every 30 minutes, and refreshes when the last one is over 24 hours
+old, so it catches up after the computer was off. A source that fails keeps its previous copy and is tried again in the
+next daily refresh. Turn it off with `STUDYGPT_LIBRARY_DAILY_REFRESH=false`.
+
 ## Students only
 
 Set `STUDYGPT_STUDENTS_ONLY=true` to let in only school addresses (`.edu`, `.edu.xx`, `.ac.xx`) plus the

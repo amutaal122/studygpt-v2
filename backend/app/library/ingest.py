@@ -1,7 +1,9 @@
+import asyncio
 import hashlib
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from datetime import datetime, timezone
 
 import anyio
@@ -54,8 +56,10 @@ async def upsert_sources(session: AsyncSession, sources: tuple[Source, ...] = SO
 
 
 async def ingest_source(session: AsyncSession, row: LibrarySource, src: Source, embedder: Embedder,
-                        fetch: Fetch, max_chars: int = 1500) -> str:
-    """Returns 'skipped' (unchanged), 'updated' or 'failed'. Never raises."""
+                        fetch: Fetch, max_chars: int = 1500, embed_lock: asyncio.Lock | None = None) -> str:
+    """Returns 'skipped' (unchanged), 'updated' or 'failed'. Never raises.
+
+    `embed_lock` is held for one batch at a time, so an upload waits for a batch, not for the whole refresh."""
     row_id = row.id  # kept: the rollback below expires `row`
     try:
         text = await fetch(src)
@@ -70,7 +74,8 @@ async def ingest_source(session: AsyncSession, row: LibrarySource, src: Source, 
         texts = [c.text for c in chunks]
         vectors: list[list[float]] = []
         for i in range(0, len(texts), _EMBED_BATCH):
-            vectors.extend(await anyio.to_thread.run_sync(embedder.embed_documents, texts[i:i + _EMBED_BATCH]))
+            async with embed_lock or nullcontext():
+                vectors.extend(await anyio.to_thread.run_sync(embedder.embed_documents, texts[i:i + _EMBED_BATCH]))
         await session.execute(delete(LibraryChunk).where(LibraryChunk.source_id == row.id))
         session.add_all(LibraryChunk(source_id=row.id, ordinal=i, text=c.text, heading=c.heading, embedding=v)
                         for i, (c, v) in enumerate(zip(chunks, vectors)))

@@ -82,3 +82,40 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  production:
+    name: Production stack starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: deploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Throwaway settings (hash embedder, so no model download)
+        run: |
+          cp .env.example .env
+          {
+            echo "DOMAIN=localhost"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "SUPABASE_URL=https://example.supabase.co"
+            echo "SUPABASE_PUBLISHABLE_KEY=ci-only"
+            echo "STUDYGPT_JWT_SECRET=$(openssl rand -hex 32)"
+            echo "STUDYGPT_EMBEDDER_BACKEND=hash"
+          } >> .env
+      - run: docker compose build
+      - run: docker compose up -d
+      - name: Site, API, sign-in check, scanned PDFs, writable uploads and a backup all work
+        run: |
+          for i in $(seq 1 40); do curl -fsk https://localhost/api/health && break; sleep 3; done
+          curl -fsk https://localhost/api/health | grep -q '"ok"'
+          curl -fsk https://localhost/api/access | grep -q '"students_only":true'
+          curl -fsk https://localhost/login | grep -q StudyGPT
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/documents)" = 401
+          docker compose exec -T backend tesseract --list-langs | grep -q urd
+          docker compose exec -T backend sh -c 'touch /srv/uploads/x && rm /srv/uploads/x'
+          docker compose run --rm -T backup once
+          sudo ls -l backups
+          sudo sh -c 'test -s "$(ls backups/db-*.dump | head -1)"'
+      - if: failure()
+        run: docker compose ps -a; docker compose logs --tail 80

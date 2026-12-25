@@ -1,0 +1,14 @@
+# One address for everything: the site at /, the API at /api. HTTPS certificates are automatic.
+{$DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	header -Server
+
+	handle_path /api/* {
+		reverse_proxy backend:8000 {
+			flush_interval -1 # chat answers stream word by word
+		}
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
