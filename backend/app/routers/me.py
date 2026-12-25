@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.account import delete_data, export_data
 from app.auth import get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
@@ -47,3 +50,25 @@ async def usage(user: User = Depends(get_current_user), session: AsyncSession = 
         features=list(p.features),
         own_keys=[k.provider for k in await list_keys(session, user.id, settings) if k.usable],
     )
+
+
+@router.get("/export")
+async def export_my_data(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
+    """Everything the student made, as one JSON file (uploaded files and their own API keys are not included)."""
+    data = await export_data(session, user)
+    return Response(json.dumps(data, ensure_ascii=False, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="studygpt-data.json"', "Cache-Control": "no-store"})
+
+
+class DeleteDataIn(BaseModel):
+    confirm: str  # must be "DELETE"
+
+
+@router.post("/delete-data")
+async def delete_my_data(body: DeleteDataIn, user: User = Depends(get_current_user),
+                         session: AsyncSession = Depends(get_session)):
+    """Permanently delete documents, chats, notes, summaries, quizzes, flashcards, plans and own keys.
+    The account, plan and usage meter stay."""
+    if body.confirm != "DELETE":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, 'Send {"confirm": "DELETE"} to confirm.')
+    return {"deleted": await delete_data(session, user)}
