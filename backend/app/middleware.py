@@ -14,10 +14,12 @@ import uuid
 from collections.abc import Callable
 
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import cookie_parser
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings, get_settings
+from app.cookies import ACCESS
 from app.ratelimit import make_limiter
 
 log = logging.getLogger("studygpt.http")
@@ -50,7 +52,7 @@ class RequestContextMiddleware:
         rid = headers.get(REQUEST_ID_HEADER, "")
         rid = rid if _ID_OK.match(rid) else uuid.uuid4().hex
         scope.setdefault("state", {})["request_id"] = rid
-        has_auth = "authorization" in headers
+        has_auth = _credential(headers) is not None
         started = time.perf_counter()
         status = 500
 
@@ -112,6 +114,13 @@ def _client_ip(scope: Scope) -> str:
     return client[0] if client else "unknown"
 
 
+def _credential(headers: Headers) -> str | None:
+    """What the request signs in with: the bearer header, or the sign-in cookie."""
+    if auth := headers.get("authorization"):
+        return auth
+    return cookie_parser(headers.get("cookie", "")).get(ACCESS) or None
+
+
 def _token_key(auth: str) -> str:
     """A stable id for one signed-in session that is not the token itself (the token is never stored)."""
     return hashlib.sha256(auth.encode()).hexdigest()[:32]
@@ -129,7 +138,7 @@ class RateLimitMiddleware:
         s = self._settings()
         limiter = self._limiter or make_limiter(s)
         ip = _client_ip(scope)
-        auth = Headers(scope=scope).get("authorization")
+        auth = _credential(Headers(scope=scope))
         method, path = scope["method"], scope["path"].rstrip("/")
         checks = [("ip", f"api:ip:{ip}", s.api_requests_per_minute_ip)]
         if auth:

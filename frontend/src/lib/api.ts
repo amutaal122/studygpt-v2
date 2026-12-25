@@ -1,5 +1,3 @@
-import { supabase } from "./supabase";
-
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Level = "school" | "university" | "competitive";
@@ -260,9 +258,29 @@ export class ApiError extends Error {
   }
 }
 
-async function authHeader(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession();
-  return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
+/** Fired when the sign-in has ended and could not be renewed. */
+export const SIGNED_OUT = "studygpt:signed-out";
+
+let renewing: Promise<boolean> | null = null;
+
+/** Renew the sign-in cookies. Requests that fail together share one renewal. */
+function renew(): Promise<boolean> {
+  renewing ??= fetch(`${API_URL}/auth/refresh`, { method: "POST", credentials: "include" })
+    .then((r) => {
+      if (r.status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
+      return r.ok;
+    })
+    .catch(() => false)
+    .finally(() => { renewing = null; });
+  return renewing;
+}
+
+/** fetch with the sign-in cookies. A 401 is renewed and repeated once, never more. */
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  const go = () => fetch(`${API_URL}${path}`, { ...init, credentials: "include" });
+  const res = await go();
+  if (res.status !== 401 || path.startsWith("/auth/") || !(await renew())) return res;
+  return go();
 }
 
 async function toError(res: Response): Promise<ApiError> {
@@ -282,11 +300,11 @@ async function toError(res: Response): Promise<ApiError> {
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { ...(await authHeader()) };
+  const headers: Record<string, string> = {};
   if (init.body && !(init.body instanceof FormData)) headers["Content-Type"] = "application/json";
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { ...init, headers: { ...headers, ...(init.headers as object) } });
+    res = await send(path, { ...init, headers: { ...headers, ...(init.headers as object) } });
   } catch {
     throw new ApiError(0, "Cannot reach the server. Check your connection and try again.");
   }
@@ -298,7 +316,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export async function fetchMyFile(documentId: string): Promise<Blob> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/me/files/${encodeURIComponent(documentId)}`, { headers: await authHeader() });
+    res = await send(`/me/files/${encodeURIComponent(documentId)}`);
   } catch {
     throw new ApiError(0, "Cannot reach the server. Check your connection and try again.");
   }
@@ -325,9 +343,9 @@ export type ChatBody = {
 export async function* sseStream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<{ event: string; data: unknown }> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, {
+    res = await send(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(await authHeader()) },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal,
     });
@@ -382,7 +400,7 @@ export async function* streamGuide(body: { document_ids?: string[] | null; level
 
 /** Download an authenticated file (e.g. the Anki export) through a temporary link. */
 export async function download(path: string, filename: string): Promise<void> {
-  const res = await fetch(`${API_URL}${path}`, { headers: await authHeader() });
+  const res = await send(path);
   if (!res.ok) throw await toError(res);
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

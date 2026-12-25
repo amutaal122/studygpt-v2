@@ -4,26 +4,20 @@ import { Loader2, Mail } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { takeAfterLogin } from "@/lib/afterLogin";
-import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
-import { authConfigured, supabase } from "@/lib/supabase";
+import { api, ApiError } from "@/lib/api";
+import { type Session, useAuth } from "@/lib/auth";
 
 const RESEND_SECONDS = 60;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function friendly(message: string): string {
-  const m = message.toLowerCase();
-  const wait = m.match(/after (\d+) seconds?/);
-  if (wait) return `An email was just sent. You can request another in ${wait[1]} seconds.`;
-  if (m.includes("email rate limit")) return "The email limit is used up. Try again in about an hour.";
-  if (m.includes("rate limit")) return "Too many attempts. Please wait a few minutes and try again.";
-  if (m.includes("expired") || m.includes("invalid")) return "That code is wrong or has expired. Check it or request a new one.";
+function friendly(e: unknown): string {
+  if (e instanceof ApiError && e.status !== 422) return e.message; // the server's messages are written for students
   return "Something went wrong. Please try again.";
 }
 
 export default function LoginPage() {
   const router = useRouter();
-  const { session, loading } = useAuth();
+  const { session, loading, signedIn } = useAuth();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"email" | "code">("email");
@@ -59,24 +53,35 @@ export default function LoginPage() {
     if (!EMAIL_RE.test(addr)) return setError("Enter a valid email address.");
     setBusy(true);
     setError(null);
-    const { error } = await supabase.auth.signInWithOtp({ email: addr, options: { shouldCreateUser: true, emailRedirectTo: window.location.origin } });
-    setBusy(false);
-    if (error) return setError(friendly(error.message));
-    setEmail(addr);
-    setStep("code");
-    setCode("");
-    setCooldown(RESEND_SECONDS);
+    try {
+      await api("/auth/otp", { method: "POST", body: JSON.stringify({ email: addr }) });
+      setEmail(addr);
+      setStep("code");
+      setCode("");
+      setCooldown(RESEND_SECONDS);
+    } catch (err) {
+      setError(friendly(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function verify(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^\d{6,8}$/.test(code)) return setError("Enter the code from your email (digits only).");
+    if (!/^\d{6}$/.test(code)) return setError("Enter the 6-digit code from your email.");
     setBusy(true);
     setError(null);
-    const { error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
-    setBusy(false);
-    if (error) return setError(friendly(error.message));
-    router.replace(takeAfterLogin());
+    try {
+      await api("/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) });
+      // Ask again: if the browser refused the cookie, say so instead of bouncing back to this page for ever.
+      const { user } = await api<{ user: Session["user"] | null }>("/auth/session");
+      if (user) signedIn({ user });
+      else setError("Your browser did not keep the sign-in. Allow cookies, and in development open the app at http://localhost:3000.");
+    } catch (err) {
+      setError(friendly(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -88,12 +93,6 @@ export default function LoginPage() {
         {studentsOnly && (
           <p className="mb-4 rounded-lg border border-line bg-surface p-3 text-sm">
             For students only. Use your school or university email (for example name@university.edu.pk).
-          </p>
-        )}
-
-        {!authConfigured && (
-          <p role="alert" className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
-            Sign-in is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local.
           </p>
         )}
 
@@ -112,7 +111,7 @@ export default function LoginPage() {
               className="w-full rounded-xl border border-line bg-surface px-4 py-3 outline-none placeholder:text-muted focus:border-white/40"
             />
             <button
-              disabled={busy || !authConfigured}
+              disabled={busy}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3 font-medium text-black transition hover:bg-white/90 disabled:opacity-50"
             >
               {busy ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
@@ -123,7 +122,7 @@ export default function LoginPage() {
         ) : (
           <form onSubmit={verify} className="space-y-3">
             <p className="text-sm">
-              We sent an email to <span className="font-medium">{email}</span>. Type the code from it, or open its sign-in link in this browser.
+              We emailed a 6-digit code to <span className="font-medium">{email}</span>.
             </p>
             <label htmlFor="code" className="text-sm font-medium">Code</label>
             <input
@@ -132,14 +131,14 @@ export default function LoginPage() {
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="\d*"
-              maxLength={8}
+              maxLength={6}
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
               placeholder="123456"
               className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-center text-2xl tracking-[0.4em] outline-none placeholder:tracking-normal placeholder:text-muted focus:border-white/40"
             />
             <button
-              disabled={busy || code.length < 6}
+              disabled={busy || code.length !== 6}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3 font-medium text-black transition hover:bg-white/90 disabled:opacity-50"
             >
               {busy && <Loader2 className="size-4 animate-spin" />}
