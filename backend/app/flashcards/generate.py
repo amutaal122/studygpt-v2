@@ -104,10 +104,42 @@ def build_prompt(chunks: list[SourceChunk], n: int, avoid: list[str], level: str
             {"role": "user", "content": user}]
 
 
+NOTE_CHUNK_CHARS = 1500
+NOTE_MAX_CHUNKS = 12
+
+
+def note_chunks(title: str, content: str) -> list[SourceChunk]:
+    """Split a note into numbered sources (by paragraph, up to ~1500 characters each) for card generation."""
+    parts: list[str] = []
+    buf = ""
+    for para in [p.strip() for p in content.split("\n\n") if p.strip()]:
+        while len(para) > NOTE_CHUNK_CHARS:  # one very long paragraph: hard split
+            if buf:
+                parts.append(buf)
+                buf = ""
+            parts.append(para[:NOTE_CHUNK_CHARS])
+            para = para[NOTE_CHUNK_CHARS:]
+        if buf and len(buf) + len(para) + 2 > NOTE_CHUNK_CHARS:
+            parts.append(buf)
+            buf = para
+        else:
+            buf = f"{buf}\n\n{para}" if buf else para
+    if buf:
+        parts.append(buf)
+    return [SourceChunk(i, "", "", title, None, None, text) for i, text in enumerate(parts[:NOTE_MAX_CHUNKS], start=1)]
+
+
 async def generate_deck(session: AsyncSession, user_id: str, router: LLMRouter, *, document_ids: list[str] | None,
-                        n_cards: int, level: str | None = None, max_attempts: int = 2):
-    """Generate, validate and persist a deck. Raises NoContent, CardGenerationFailed, AllProvidersUnavailable."""
-    chunks = await select_chunks(session, user_id, document_ids, n_cards)
+                        n_cards: int, level: str | None = None, max_attempts: int = 2,
+                        note: tuple[str, str, str] | None = None):
+    """Generate, validate and persist a deck. Raises NoContent, CardGenerationFailed, AllProvidersUnavailable.
+    `note` = (note_id, title, content) makes the deck from the student's own note instead of their documents."""
+    if note:
+        chunks = note_chunks(note[1], note[2])
+        if not chunks:
+            raise NoContent()
+    else:
+        chunks = await select_chunks(session, user_id, document_ids, n_cards)
     valid: list[ValidCard] = []
     seen: set[str] = set()
     model = None
@@ -140,10 +172,15 @@ async def generate_deck(session: AsyncSession, user_id: str, router: LLMRouter, 
     if len(valid) < max(1, n_cards // 2):
         raise CardGenerationFailed(f"only {len(valid)} of {n_cards} cards passed validation")
 
-    doc_ids = list(dict.fromkeys(c.document_id for c in chunks))
-    first = chunks[0].filename
-    deck = Deck(id=str(uuid.uuid4()), user_id=user_id, document_ids=doc_ids, model=model,
-                title=(f"Flashcards: {first}" if len(doc_ids) == 1 else f"Flashcards: {first} and {len(doc_ids) - 1} more")[:200])
+    if note:  # cards point back to the note, not to a document
+        for v in valid:
+            v.source = {"note_id": note[0], "filename": note[1], "quote": v.source.get("quote")}
+        doc_ids, title = [], f"Flashcards: {note[1]}"
+    else:
+        doc_ids = list(dict.fromkeys(c.document_id for c in chunks))
+        first = chunks[0].filename
+        title = f"Flashcards: {first}" if len(doc_ids) == 1 else f"Flashcards: {first} and {len(doc_ids) - 1} more"
+    deck = Deck(id=str(uuid.uuid4()), user_id=user_id, document_ids=doc_ids, model=model, title=title[:200])
     session.add(deck)
     await session.flush()
     cards = [Card(deck_id=deck.id, user_id=user_id, ordinal=i, front=v.front, back=v.back, topic=v.topic, source=v.source)

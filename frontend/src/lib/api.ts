@@ -32,6 +32,8 @@ export type Usage = {
   features: string[];
   own_keys: string[];
 };
+export type TodayTask = { plan_id: string; plan_title: string; days_left: number; task_id: string; kind: string; text: string; done: boolean };
+export type Today = { date: string; cards_due: number; focus_minutes: number; tasks: TodayTask[] };
 export type ShareKind = "summary" | "note" | "deck";
 export type PublicItem =
   | { kind: "summary"; title: string; summary_kind: SummaryKind; content: string; sources: { n: number; filename: string; page: number | null }[]; updated_at: string }

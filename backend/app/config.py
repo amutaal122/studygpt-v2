@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     openrouter_api_key: str | None = None
     openrouter_model: str = "google/gemma-4-31b-it:free"
     llm_cooldown_s: float = 60.0
+    # Rate limits (Redis). AI requests per user per minute apply even to students using their own key.
+    rate_limit_enabled: bool = True
+    ai_requests_per_minute: int = 20
+    public_views_per_minute: int = 60
     # Fernet key that encrypts students' own API keys at rest. Unset = own keys are disabled.
     # Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     # Changing it makes stored keys unreadable: students then re-enter them.

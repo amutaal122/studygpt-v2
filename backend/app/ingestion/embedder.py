@@ -1,6 +1,7 @@
 import hashlib
 import math
 import re
+import threading
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -87,11 +88,20 @@ class SentenceTransformerEmbedder:
 
 
 _cached: Embedder | None = None
+_lock = threading.Lock()  # the startup warm-up and a first request must not load the model twice
 
 
 def get_embedder(backend: str, model_name: str, dim: int, truncate_dim: int | None = None,
                  max_seq_length: int = 512) -> Embedder:
     """Process-wide singleton. `dim` must equal the database vector column size (chunks.embedding)."""
+    global _cached
+    if _cached is not None:
+        return _cached
+    with _lock:
+        return _load(backend, model_name, dim, truncate_dim, max_seq_length)
+
+
+def _load(backend: str, model_name: str, dim: int, truncate_dim: int | None, max_seq_length: int) -> Embedder:
     global _cached
     if _cached is None:
         if backend == "hash":

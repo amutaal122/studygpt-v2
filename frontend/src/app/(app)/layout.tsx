@@ -33,7 +33,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <AppProvider>
       <div className="flex h-full">
         {open === true && <div className="fixed inset-0 z-20 bg-black/60 md:hidden" onClick={() => setOpen(false)} aria-hidden />}
-        <aside className={`fixed inset-y-0 left-0 z-30 md:static md:z-auto ${open === true ? "" : open === false ? "hidden" : "hidden md:block"}`}>
+        <aside className={`print:hidden fixed inset-y-0 left-0 z-30 md:static md:z-auto ${open === true ? "" : open === false ? "hidden" : "hidden md:block"}`}>
           <Sidebar onToggle={() => setOpen(false)} onNavigate={closeOnMobile} />
         </aside>
         <main className="relative flex min-w-0 flex-1 flex-col">

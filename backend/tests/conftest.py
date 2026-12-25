@@ -4,6 +4,7 @@ import time
 os.environ.setdefault("STUDYGPT_JWT_SECRET", "test-secret-test-secret-1234567890")
 # Hermetic tests: a developer's local .env must never give tests real LLM keys (env vars beat .env).
 os.environ["STUDYGPT_EMBEDDER_BACKEND"] = "hash"  # tests never download models
+os.environ["STUDYGPT_RATE_LIMIT_ENABLED"] = "false"  # rate-limit tests turn it on with their own limiter
 for _k in ("GROQ", "GEMINI", "OPENROUTER"):
     os.environ[f"STUDYGPT_{_k}_API_KEY"] = ""
 

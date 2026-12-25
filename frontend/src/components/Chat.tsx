@@ -1,10 +1,12 @@
 "use client";
 
-import { ArrowUp, FileText, Loader2, Mic, MicOff, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, Check, Copy, FileText, Loader2, Mic, MicOff, Paperclip, Plus, Square, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "./AppContext";
 import { Markdown } from "./Markdown";
+import { SpeakButton } from "./SpeakButton";
+import { TodayPanel } from "./TodayPanel";
 import { api, ApiError, streamChat, streamGuide, type Level, type Source, type StoredMessage } from "@/lib/api";
 import { matchCommands, MODE_LABEL, slashQuery, type AnswerMode, type SlashCommand } from "@/lib/slash";
 import { isPending, useDocuments } from "@/lib/useDocuments";
@@ -354,6 +356,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
               <button key={q} onClick={() => send(q)} className="rounded-full border border-line px-4 py-2 text-sm hover:bg-white/10">{q}</button>
             ))}
           </div>
+          <TodayPanel />
         </div>
       ) : (
         <>
@@ -385,6 +388,7 @@ function Bubble({ m, onPick }: { m: Msg; onPick?: (q: string) => void }) {
         {m.content ? <Markdown text={m.content} sources={m.sources} /> : m.streaming && !m.progress ? <span className="text-muted">Thinking</span> : null}
         {m.streaming && m.progress && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" />{m.progress}</p>}
       </div>
+      {!m.streaming && m.content && !m.error && <AnswerActions text={m.content} />}
       {m.sources.length > 0 && (
         <ul className="flex flex-wrap gap-2 pt-1" aria-label="Sources">
           {m.sources.map((s) => (
@@ -417,6 +421,26 @@ function Bubble({ m, onPick }: { m: Msg; onPick?: (q: string) => void }) {
           {m.error}{m.upgrade && " Upgrade options are coming soon."}
         </p>
       )}
+    </div>
+  );
+}
+
+function AnswerActions({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  }
+  return (
+    <div className="flex gap-1 print:hidden">
+      <button onClick={copy} aria-label={copied ? "Copied" : "Copy answer"} title="Copy answer"
+        className="rounded-lg p-1.5 text-muted hover:bg-white/10 hover:text-white">
+        {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+      </button>
+      <SpeakButton text={text} label="Read answer aloud" />
     </div>
   );
 }
