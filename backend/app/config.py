@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     ai_requests_per_minute: int = 20
     public_views_per_minute: int = 60
+    # Whole-API limits (middleware). A signed-in student is counted by their token, so a school sharing one
+    # address does not share one limit; the per-address limit is a backstop above all of them.
+    api_requests_per_minute_token: int = 300
+    api_requests_per_minute_ip: int = 900
+    anonymous_requests_per_minute: int = 120   # requests with no Authorization header
+    write_requests_per_minute: int = 120       # POST / PUT / PATCH / DELETE per token
+    uploads_per_minute: int = 20               # document uploads per token
+    # Largest request body: JSON bodies, and (separately) a document upload including its form overhead.
+    max_body_bytes: int = 2_000_000
+    max_upload_body_bytes: int = 110 * 1024 * 1024
     # Fernet key that encrypts students' own API keys at rest. Unset = own keys are disabled.
     # Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     # Changing it makes stored keys unreadable: students then re-enter them.
