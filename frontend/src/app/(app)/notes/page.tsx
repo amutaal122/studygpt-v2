@@ -24,6 +24,7 @@ export default function NotesPage() {
     setError(null);
     try {
       const n = await api<Note>("/notes", { method: "POST", body: JSON.stringify({}) });
+      setBusy(false); // this page is kept for the way back, so it must not stay busy
       router.push(`/notes/${n.id}`);
     } catch (e) {
       setError(errorMessage(e));

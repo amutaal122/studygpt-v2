@@ -44,6 +44,7 @@ export default function SharedPage() {
     setError(null);
     try {
       const r = await api<{ kind: "note" | "deck"; id: string }>(`/public/${encodeURIComponent(token)}/copy`, { method: "POST" });
+      setSaving(false); // this page may be kept for the way back, so it must not stay busy
       router.push(r.kind === "deck" ? `/flashcards/${r.id}` : `/notes/${r.id}`);
     } catch (e) {
       setError(errorMessage(e));

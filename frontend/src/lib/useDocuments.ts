@@ -9,12 +9,14 @@ const PENDING = new Set(["pending", "processing"]);
 export function useDocuments() {
   const [docs, setDocs] = useState<Doc[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [listed, setListed] = useState(false); // the list has arrived at least once, so a missing id is really gone
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       setDocs(await api<Doc[]>("/documents"));
+      setListed(true);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not load documents.");
     } finally {
@@ -25,7 +27,7 @@ export function useDocuments() {
   useEffect(() => {
     let alive = true;
     api<Doc[]>("/documents")
-      .then((d) => alive && setDocs(d))
+      .then((d) => { if (alive) { setDocs(d); setListed(true); } })
       .catch((e) => alive && setError(e instanceof ApiError ? e.message : "Could not load documents."))
       .finally(() => alive && setLoaded(true));
     return () => { alive = false; };
@@ -84,7 +86,7 @@ export function useDocuments() {
     }
   }, []);
 
-  return { docs, loaded, uploading, error, clearError: () => setError(null), refresh, upload, remove, setSubject };
+  return { docs, loaded, listed, uploading, error, clearError: () => setError(null), refresh, upload, remove, setSubject };
 }
 
 export const isPending = (d: Doc) => PENDING.has(d.status);

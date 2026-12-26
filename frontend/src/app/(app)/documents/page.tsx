@@ -36,6 +36,9 @@ export default function DocumentsPage() {
   const unsorted = docs.filter((d) => !d.subject).length;
   const active = filter === null || filter === UNSORTED && unsorted > 0 || subjects.some((s) => s.name === filter) ? filter : null;
   const shown = filterBySubject(docs, active);
+  // Only what is on screen: a tick on a file the subject filter is hiding must not get it deleted.
+  const picked = shown.filter((d) => selected.has(d.id)).map((d) => d.id);
+  const allPicked = shown.length > 0 && picked.length === shown.length;
 
   const toggle = (id: string) => setSelected((prev) => {
     const next = new Set(prev);
@@ -43,16 +46,19 @@ export default function DocumentsPage() {
     return next;
   });
   const toggleAll = () => {
-    if (selected.size === shown.length) setSelected(new Set());
-    else setSelected(new Set(shown.map((d) => d.id)));
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const d of shown) if (allPicked) next.delete(d.id); else next.add(d.id);
+      return next;
+    });
   };
   const bulkDelete = async () => {
-    const ids = [...selected];
+    const ids = picked;
     if (!ids.length) return;
     if (!window.confirm(`Delete ${ids.length} document${ids.length > 1 ? "s" : ""}? Summaries, quizzes and flashcards made from them are kept.`)) return;
     setBulkDeleting(true);
     for (const id of ids) await remove(id);
-    setSelected(new Set());
+    setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
     setBulkDeleting(false);
   };
 
@@ -61,10 +67,10 @@ export default function DocumentsPage() {
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-medium">Documents</h1>
         <div className="flex gap-2">
-          {selected.size > 0 && (
+          {picked.length > 0 && (
             <button onClick={bulkDelete} disabled={bulkDeleting}
               className="flex items-center gap-2 rounded-full border border-red-500/40 px-4 py-2 text-sm font-medium text-red-300 hover:bg-red-500/10 disabled:opacity-60 pointer-coarse:min-h-11">
-              {bulkDeleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} Delete {selected.size}
+              {bulkDeleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} Delete {picked.length}
             </button>
           )}
           <button onClick={() => fileRef.current?.click()} disabled={uploading}
@@ -97,10 +103,10 @@ export default function DocumentsPage() {
         <ul className="divide-y divide-line rounded-2xl border border-line">
           {shown.length > 1 && (
             <li className="flex items-center gap-3 px-4 py-2">
-              <input type="checkbox" checked={selected.size === shown.length && shown.length > 0}
+              <input type="checkbox" checked={allPicked}
                 onChange={toggleAll} aria-label="Select all documents"
                 className="size-4 accent-white pointer-coarse:size-5" />
-              <span className="text-xs text-muted">{selected.size > 0 ? `${selected.size} selected` : "Select all"}</span>
+              <span className="text-xs text-muted">{picked.length > 0 ? `${picked.length} selected` : "Select all"}</span>
             </li>
           )}
           {shown.map((d) => (

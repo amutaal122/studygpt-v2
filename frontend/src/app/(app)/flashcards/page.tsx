@@ -38,6 +38,7 @@ export default function FlashcardsPage() {
       const form = new FormData();
       form.append("file", file);
       const d = await api<{ id: string }>("/flashcards/decks/import", { method: "POST", body: form });
+      setImporting(false); // this page is kept for the way back, so it must not stay busy
       router.push(`/flashcards/${d.id}`);
     } catch (e) {
       setError(errorMessage(e));

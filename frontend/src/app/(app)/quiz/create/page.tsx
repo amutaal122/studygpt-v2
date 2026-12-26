@@ -68,6 +68,10 @@ export default function CreateQuizPage() {
     setError(null);
     try {
       const quiz = await createCustomQuiz({ title, questions });
+      // This page is kept for the way back, so it must not stay busy or hold the saved quiz.
+      setBusy(false);
+      setTitle("");
+      setQuestions([emptyQuestion()]);
       router.push(`/quiz?id=${quiz.id}`);
     } catch (err) {
       setError(errorMessage(err));

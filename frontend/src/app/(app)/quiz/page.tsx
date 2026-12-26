@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp, useBackgroundJob } from "@/components/AppContext";
-import { BackgroundHint, btnGhost, btnPrimary, card, choice, tick, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
+import { BackgroundHint, btnGhost, btnIcon, btnPrimary, card, choice, tick, DocPicker, ErrorBox, errorMessage, Field, LEVEL_OPTIONS, Page, Select, Spinner, when } from "@/components/ui";
 import { describeTotal, formatClock, PACE_OPTIONS, secondsLeft, totalSeconds, urgency } from "@/lib/quizTimer";
-import { api, logStudySession, type DifficultyRecommendation, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
+import { api, bookmarkQuestion, listBookmarks, logStudySession, unbookmarkQuestion, type DifficultyRecommendation, type Level, type Quiz, type QuizListItem, type QuizResultItem, type QuizSubmitResult, type WeakTopic } from "@/lib/api";
 
 // `quiz` is what is being taken or shown; `full` is the whole quiz, which differs when retaking only missed questions.
 type Phase =
@@ -284,13 +284,15 @@ function Taking({ quiz, subset, pace, onDone, onExit }: { quiz: Quiz; subset: bo
     void submit(true);
   }, [timeUp, submit]);
 
+  const exit = () => { if (answered === 0 || window.confirm("Leave this quiz? Your answers will be lost.")) onExit(); };
+
   if (!q) return <Page title={quiz.title}><p className="text-muted">This quiz has no questions.</p><button onClick={onExit} className={`${btnGhost} mt-4`}>Back</button></Page>;
 
   const optionBtn = (selected: boolean) =>
     `w-full rounded-xl border px-4 py-3 text-left transition ${selected ? "border-white bg-white/10" : "border-line hover:bg-white/5"}`;
 
   return (
-    <Page title={quiz.title} action={<button onClick={onExit} className={btnGhost}>Exit</button>}>
+    <Page title={quiz.title} action={<button onClick={exit} className={btnGhost}>Exit</button>}>
       {total !== null && left !== null && (() => {
         const u = urgency(left, total);
         const tone = u === "critical" ? "border-red-500/60 bg-red-500/10 text-red-200" : u === "low" ? "border-amber-500/50 bg-amber-500/10 text-amber-200" : "border-line text-muted";
@@ -364,6 +366,30 @@ function Results({ quiz, res, onRetake, onRetakeMissed, onRegraded, onNew }: {
   const [error, setError] = useState<string | null>(null);
   const [deck, setDeck] = useState<{ state: "idle" | "saving" | "done"; id?: string; added?: number; already?: number }>({ state: "idle" });
   const missedCount = res.results.filter((r) => r.correct !== true).length;
+  const [marked, setMarked] = useState<Set<string> | null>(null); // null until the list arrives
+
+  useEffect(() => {
+    let alive = true;
+    listBookmarks(100) // the most the server returns, newest first
+      .then((rows) => alive && setMarked(new Set(rows.map((b) => b.question.id))))
+      .catch((e) => alive && setError(errorMessage(e)));
+    return () => { alive = false; };
+  }, []);
+
+  async function toggleBookmark(id: string) {
+    const on = marked?.has(id) ?? false;
+    setError(null);
+    try {
+      await (on ? unbookmarkQuestion(id) : bookmarkQuestion(id));
+      setMarked((prev) => {
+        const next = new Set(prev);
+        if (on) next.delete(id); else next.add(id);
+        return next;
+      });
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
 
   async function toFlashcards() {
     setDeck({ state: "saving" });
@@ -444,7 +470,14 @@ function Results({ quiz, res, onRetake, onRetakeMissed, onRegraded, onNew }: {
               {r.correct === true ? <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-400" aria-label="Correct" />
                 : r.correct === false ? <XCircle className="mt-0.5 size-5 shrink-0 text-red-400" aria-label="Incorrect" />
                 : <Clock className="mt-0.5 size-5 shrink-0 text-amber-300" aria-label="Not graded" />}
-              <p dir="auto" className="font-medium">{r.question}</p>
+              <p dir="auto" className="min-w-0 flex-1 font-medium">{r.question}</p>
+              {marked && (
+                <button onClick={() => toggleBookmark(r.question_id)} aria-pressed={marked.has(r.question_id)}
+                  aria-label={marked.has(r.question_id) ? "Remove bookmark" : "Bookmark question"}
+                  title={marked.has(r.question_id) ? "Remove bookmark" : "Bookmark question"} className={btnIcon}>
+                  <Bookmark className={`size-4 ${marked.has(r.question_id) ? "fill-current text-white" : ""}`} />
+                </button>
+              )}
             </div>
             <p dir="auto" className="text-sm"><span className="text-muted">Your answer: </span>{shown(r, r.your_response)}</p>
             {r.correct !== true && <p dir="auto" className="text-sm"><span className="text-muted">Correct answer: </span>{r.type === "tf" ? (r.correct_answer === "true" ? "True" : "False") : r.correct_answer}</p>}
