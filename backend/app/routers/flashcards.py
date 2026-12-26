@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Annotated, Literal
 
+from app import studytime
 from app.auth import get_current_user
 from app.db import get_session
 from app.entitlements import ensure_feature, require_feature
@@ -22,6 +23,7 @@ from app.levels import Level
 from app.llm.base import AllProvidersUnavailable
 from app.llm.router import LLMRouter
 from app.models import Card, Deck, Review, User
+from app.ratelimit import limit_ip
 from app.routers.chat import get_llm_router
 
 log = logging.getLogger("studygpt.flashcards")
@@ -129,12 +131,14 @@ async def import_deck(file: UploadFile, user: User = Depends(require_feature("fl
     except UnicodeDecodeError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "File must be UTF-8 encoded")
 
-    dialect = csv.Sniffer().sniff(text[:2048], delimiters="\t,") if text.strip() else None
-    if dialect is None:
+    if not text.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Empty or unreadable file")
-
-    reader = csv.reader(io.StringIO(text), dialect)
-    rows = list(reader)
+    try:
+        dialect = csv.Sniffer().sniff(text[:2048], delimiters="\t,")
+        rows = list(csv.reader(io.StringIO(text), dialect))
+    except csv.Error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "Could not read the file. Put front and back on each line, separated by a comma or a tab.")
     if not rows:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Empty file")
 
@@ -267,12 +271,12 @@ async def review_card(card_id: str, body: ReviewIn, user: User = Depends(get_cur
 @router.get("/stats")
 async def stats(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
     now = _now()
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = studytime.day_start(studytime.today())
     total, due, new = (await session.execute(select(
         func.count(Card.id), func.count(Card.id).filter(Card.due_at <= now),
         func.count(Card.id).filter(Card.last_reviewed_at.is_(None))).where(Card.user_id == user.id))).one()
     today = (await session.execute(select(func.count(Review.id)).where(
-        Review.user_id == user.id, Review.reviewed_at >= day_start))).scalar_one()
+        Review.user_id == user.id, Review.reviewed_at >= today_start))).scalar_one()
     month = (await session.execute(select(Review.rating, func.count(Review.id)).where(
         Review.user_id == user.id, Review.reviewed_at >= now - timedelta(days=30)).group_by(Review.rating))).all()
     by = dict(month)
@@ -315,7 +319,7 @@ async def unshare_deck(deck_id: str, user: User = Depends(get_current_user), ses
     await session.commit()
 
 
-@public_router.get("/shared/{token}")
+@public_router.get("/shared/{token}", dependencies=[Depends(limit_ip("public", "public_views_per_minute"))])
 async def get_shared_deck(token: str, session: AsyncSession = Depends(get_session)):
     deck = (await session.execute(select(Deck).where(Deck.share_token == token))).scalar_one_or_none()
     if deck is None:

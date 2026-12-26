@@ -91,3 +91,11 @@ async def test_notes_assistant_checks_only_what_writes_something_new(pg_sessionm
         app.dependency_overrides.clear()
     assert refused.status_code == 422 and refused.json()["detail"] == study_gate.OFF_TOPIC["English"]
     assert fixed.status_code == 200 and llm.calls == 2
+
+
+async def test_an_unchecked_message_is_left_out_of_later_turns(pg_sessionmaker, tmp_path):
+    llm = ScriptedProvider(["?", "?", STUDY, "Cells are the unit of life."])
+    first, second = await chat(pg_sessionmaker, tmp_path, llm, "unchecked words", "what is a cell")
+    assert last(first, "error")["code"] == "gate_unavailable"
+    assert answer_text(second) == "Cells are the unit of life."
+    assert "unchecked words" not in str(llm.prompts[2]) + str(llm.prompts[3])

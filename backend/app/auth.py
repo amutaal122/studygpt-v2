@@ -2,11 +2,12 @@ from functools import lru_cache
 
 import anyio
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
+from app.cookies import ACCESS, require_own_origin
 from app.db import get_session
 from app.models import User
 from app.students import proven_email, sync_student
@@ -47,15 +48,19 @@ def _sync_email(user: User, email: str | None) -> bool:
 
 
 async def get_current_user(
+    request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> User:
-    """Verify the bearer JWT and auto-provision a free-plan user."""
+    """Verify the JWT (sign-in cookie, or a bearer header for other clients) and auto-provision a free-plan user."""
+    token = creds.credentials if creds else request.cookies.get(ACCESS)
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
     if creds is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing bearer token")
+        require_own_origin(request, settings)
     try:
-        claims = await decode_token(creds.credentials, settings)
+        claims = await decode_token(token, settings)
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
 

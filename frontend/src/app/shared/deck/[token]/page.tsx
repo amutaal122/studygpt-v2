@@ -43,6 +43,7 @@ function SharedDeck() {
     setError(null);
     try {
       const res = await cloneSharedDeck(token);
+      setCloning(false); // this page may be kept for the way back, so it must not stay busy
       router.push(`/flashcards/${res.id}`);
     } catch (e) {
       setError(errorMessage(e));

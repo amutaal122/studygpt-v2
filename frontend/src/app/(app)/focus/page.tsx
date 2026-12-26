@@ -8,6 +8,7 @@ import {
   DEFAULT_CONFIG, fmt, initialState, nextPhase, notify, phaseLabel, phaseMinutes,
   requestNotificationPermission, type PomodoroConfig, type PomodoroState,
 } from "@/lib/pomodoro";
+import { secondsLeft as secondsUntil } from "@/lib/quizTimer";
 
 const PRESETS = [
   { label: "25 min", minutes: 25 },
@@ -39,8 +40,9 @@ export default function FocusPage() {
   const [todayTasks, setTodayTasks] = useState<PlanDay | null>(null);
   const [planId, setPlanId] = useState<string | null>(null);
   const [notificationsOn, setNotificationsOn] = useState(() => typeof Notification !== "undefined" && Notification.permission === "granted");
-  const startedAt = useRef<number>(0);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // When the running timer ends. The time left is read from the clock, so it cannot drift in a background
+  // tab, and it is still right after the page has been hidden. null while paused or stopped.
+  const deadline = useRef<number | null>(null);
 
   useEffect(() => {
     api<FocusStats>("/focus/stats").then(setStats).catch(() => {});
@@ -58,13 +60,6 @@ export default function FocusPage() {
     }).catch(() => {});
   }, []);
 
-  const clearTimer = useCallback(() => {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    intervalRef.current = null;
-  }, []);
-
-  useEffect(() => () => clearTimer(), [clearTimer]);
-
   const refreshStats = useCallback(() => {
     api<FocusStats>("/focus/stats").then(setStats).catch(() => {});
     api<FocusSession[]>("/focus/history").then(setHistory).catch(() => {});
@@ -80,74 +75,86 @@ export default function FocusPage() {
   // ---- single timer ----
   const singleStart = useCallback(() => {
     if (singleDone) return;
-    startedAt.current = Date.now();
+    deadline.current = Date.now() + singleSeconds * 1000;
     setSingleRunning(true);
     setError(null);
-    intervalRef.current = setInterval(() => {
-      setSingleSeconds((prev) => {
-        if (prev <= 1) {
-          clearTimer();
-          setSingleRunning(false);
-          setSingleDone(true);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  }, [singleDone, clearTimer]);
+  }, [singleDone, singleSeconds]);
 
-  const singleStop = useCallback(() => { clearTimer(); setSingleRunning(false); }, [clearTimer]);
+  const singleStop = useCallback(() => {
+    if (deadline.current !== null) setSingleSeconds(secondsUntil(deadline.current, Date.now()));
+    deadline.current = null;
+    setSingleRunning(false);
+  }, []);
 
   const singleReset = useCallback(() => {
-    singleStop();
+    deadline.current = null;
+    setSingleRunning(false);
     setSingleDone(false);
     setSingleSeconds(PRESETS[preset].minutes * 60);
-  }, [singleStop, preset]);
+  }, [preset]);
 
+  // Runs again when a hidden page is shown, and catches up from the deadline.
   useEffect(() => {
-    if (!singleDone) return;
-    const elapsed = Math.round((Date.now() - startedAt.current) / 60000);
-    const minutes = Math.max(1, Math.min(elapsed, PRESETS[preset].minutes));
-    logSession(minutes, `${PRESETS[preset].minutes}-min focus`);
-    notify("Focus session complete!", `You focused for ${plural(minutes, "minute")}.`);
-  }, [singleDone]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!singleRunning) return;
+    const tick = () => {
+      if (deadline.current === null) return;
+      const left = secondsUntil(deadline.current, Date.now());
+      setSingleSeconds(left);
+      if (left > 0) return;
+      deadline.current = null; // finished: log it here, once
+      setSingleRunning(false);
+      setSingleDone(true);
+      const { minutes } = PRESETS[preset]; // pauses are not counted: a finished timer ran for exactly this long
+      logSession(minutes, `${minutes}-min focus`);
+      notify("Focus session complete!", `You focused for ${plural(minutes, "minute")}.`);
+    };
+    tick();
+    const t = setInterval(tick, 500);
+    return () => clearInterval(t);
+  }, [singleRunning, preset, logSession]);
 
   // ---- pomodoro ----
-  const startPomoInterval = useCallback(() => {
-    intervalRef.current = setInterval(() => {
-      setPomo((prev) => {
-        if (prev.secondsLeft <= 1) {
-          clearTimer();
-          const next = nextPhase(prev, config);
-          if (prev.phase === "work") {
-            const elapsed = Math.round((Date.now() - startedAt.current) / 60000);
-            logSession(Math.max(1, Math.min(elapsed, config.workMinutes)), `Pomodoro #${prev.round}`);
-            if (next.done) {
-              notify("Pomodoro complete! 🎉", `All ${config.roundsBeforeLongBreak} rounds done.`);
-            } else {
-              notify("Break time! ☕", `${phaseLabel(next.phase)}: ${phaseMinutes(next.phase, config)} minutes.`);
-            }
-          } else {
-            notify("Back to work! 💪", `Round ${next.round} of ${config.roundsBeforeLongBreak}`);
-          }
-          startedAt.current = Date.now();
-          return next;
-        }
-        return { ...prev, secondsLeft: prev.secondsLeft - 1 };
-      });
-    }, 1000);
-  }, [clearTimer, config, logSession]);
-
   const pomoStart = useCallback(() => {
-    startedAt.current = Date.now();
+    deadline.current = Date.now() + pomo.secondsLeft * 1000;
     setPomo((p) => ({ ...p, running: true }));
     setError(null);
-    startPomoInterval();
-  }, [startPomoInterval]);
+  }, [pomo.secondsLeft]);
 
-  const pomoStop = useCallback(() => { clearTimer(); setPomo((p) => ({ ...p, running: false })); }, [clearTimer]);
+  const pomoStop = useCallback(() => {
+    const end = deadline.current;
+    deadline.current = null;
+    setPomo((p) => ({ ...p, running: false, secondsLeft: end === null ? p.secondsLeft : secondsUntil(end, Date.now()) }));
+  }, []);
 
-  const pomoReset = useCallback(() => { clearTimer(); setPomo(initialState(config)); }, [clearTimer, config]);
+  const pomoReset = useCallback(() => { deadline.current = null; setPomo(initialState(config)); }, [config]);
+
+  useEffect(() => {
+    if (!pomo.running) return;
+    const tick = () => {
+      if (deadline.current === null) return;
+      const left = secondsUntil(deadline.current, Date.now());
+      if (left > 0) {
+        setPomo((p) => (p.secondsLeft === left ? p : { ...p, secondsLeft: left }));
+        return;
+      }
+      deadline.current = null;
+      const next = nextPhase(pomo, config);
+      setPomo(next);
+      if (pomo.phase === "work") {
+        logSession(config.workMinutes, `Pomodoro #${pomo.round}`);
+        if (next.done) {
+          notify("Pomodoro complete! 🎉", `All ${config.roundsBeforeLongBreak} rounds done.`);
+        } else {
+          notify("Break time! ☕", `${phaseLabel(next.phase)}: ${phaseMinutes(next.phase, config)} minutes.`);
+        }
+      } else {
+        notify("Back to work! 💪", `Round ${next.round} of ${config.roundsBeforeLongBreak}`);
+      }
+    };
+    tick();
+    const t = setInterval(tick, 500);
+    return () => clearInterval(t);
+  }, [pomo, config, logSession]);
 
   // Auto-start the next phase after 2 seconds
   useEffect(() => {
@@ -156,16 +163,12 @@ export default function FocusPage() {
     if (pomo.secondsLeft !== full) return; // only auto-start at the beginning of a fresh phase
     // Don't auto-start the very first work phase (round 1, work, not running)
     if (pomo.phase === "work" && pomo.round === 1) return;
-    const t = setTimeout(() => {
-      startedAt.current = Date.now();
-      setPomo((p) => ({ ...p, running: true }));
-      startPomoInterval();
-    }, 2000);
+    const t = setTimeout(pomoStart, 2000);
     return () => clearTimeout(t);
-  }, [mode, pomo.phase, pomo.done, pomo.running, pomo.secondsLeft, pomo.round, config, startPomoInterval]);
+  }, [mode, pomo.phase, pomo.done, pomo.running, pomo.secondsLeft, pomo.round, config, pomoStart]);
 
   const switchMode = (m: Mode) => {
-    clearTimer();
+    deadline.current = null;
     setSingleRunning(false); setSingleDone(false); setSingleSeconds(PRESETS[preset].minutes * 60);
     setPomo(initialState(config));
     setMode(m);

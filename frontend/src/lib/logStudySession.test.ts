@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./supabase", () => ({
-  supabase: { auth: { getSession: async () => ({ data: { session: null } }) } },
-  authConfigured: false,
-}));
-
 import { logStudySession } from "./api";
 
 const fetchMock = vi.fn();

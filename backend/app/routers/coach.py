@@ -1,12 +1,13 @@
-"""Coach page data: today's goal, one next action, the next exam and the flashcard forecast. Days are UTC."""
+"""Coach page data: today's goal, one next action, the next exam and the flashcard forecast. Days follow app/studytime.py."""
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import studytime
 from app.auth import get_current_user
 from app.coach import Facts, next_action, streak, weak_topics
 from app.db import get_session
@@ -33,14 +34,14 @@ async def set_goal(body: GoalIn, user: User = Depends(get_current_user), session
 @router.get("")
 async def coach(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
     now = datetime.now(timezone.utc)
-    today = now.date()
+    today = studytime.today()
     seconds = await seconds_by_day(session, user.id)
     goal = user.daily_goal_minutes
     met = seconds.get(today, 0) >= goal * 60  # whole seconds, the same test the streak uses
     today_min = round(seconds.get(today, 0) / 60, 1)
 
-    due_day = cast(func.timezone("UTC", Card.due_at), Date)
-    end = datetime.combine(today + timedelta(days=FORECAST_DAYS), time(), timezone.utc)
+    due_day = studytime.day_of(Card.due_at)
+    end = studytime.day_start(today + timedelta(days=FORECAST_DAYS))
     per_day = dict((await session.execute(
         select(due_day, func.count(Card.id)).where(Card.user_id == user.id, Card.due_at < end).group_by(due_day))).all())
     forecast = [{"date": (today + timedelta(days=i)).isoformat(), "cards": per_day.get(today + timedelta(days=i), 0)}

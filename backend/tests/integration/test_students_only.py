@@ -9,6 +9,7 @@ from tests.integration.test_chat import make_client
 
 OPEN = {  # everything here is reachable by someone who is not a verified student, on purpose
     ("get", "/health"), ("get", "/access"),
+    ("post", "/auth/otp/request"), ("post", "/auth/otp/verify"), ("get", "/auth/session"), ("post", "/auth/refresh"), ("post", "/auth/logout"),
     ("get", "/me/access"), ("get", "/me/export"), ("get", "/me/files/{document_id}"), ("post", "/me/delete-data"),  # nobody's data is trapped
     ("get", "/public/{token}"), ("get", "/flashcards/shared/{token}"),  # share links are viewable by anyone
 }

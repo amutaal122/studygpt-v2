@@ -1,5 +1,6 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
+from app import studytime
 from app.main import app
 from app.models import Card, Conversation, Deck, Message, Quiz, QuizAnswer, QuizAttempt, QuizQuestion, Review, User
 from app.routers.progress import streaks
@@ -22,7 +23,7 @@ def test_streak_counts_consecutive_days_and_survives_until_a_day_is_missed():
 
 
 def at(day_offset, hour=12):
-    d = datetime.now(timezone.utc).replace(hour=hour, minute=0, second=0, microsecond=0)
+    d = datetime.now(studytime.study_tz()).replace(hour=hour, minute=0, second=0, microsecond=0)
     return d - timedelta(days=day_offset)
 
 

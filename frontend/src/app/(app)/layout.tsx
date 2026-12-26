@@ -13,15 +13,24 @@ import { useHotkeys } from "@/lib/useHotkeys";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { session, loading } = useAuth();
+  const { session, loading, unreachable, retry } = useAuth();
   // null = default (open on desktop, closed on mobile, decided by CSS); true/false = the student's choice.
   const [open, setOpen] = useState<boolean | null>(null);
 
   useHotkeys(() => { if (open === true) setOpen(false); });
 
   useEffect(() => {
-    if (!loading && !session) router.replace("/login");
-  }, [loading, session, router]);
+    if (!loading && !session && !unreachable) router.replace("/login");
+  }, [loading, session, unreachable, router]);
+
+  if (!loading && !session && unreachable) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 px-4 text-center" role="alert">
+        <p>Cannot reach StudyGPT right now. You are not signed out.</p>
+        <button onClick={retry} className="rounded-full bg-white px-5 py-2.5 text-sm font-medium text-black pointer-coarse:min-h-11">Try again</button>
+      </div>
+    );
+  }
 
   if (loading || !session) {
     return (

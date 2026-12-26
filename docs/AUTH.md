@@ -1,7 +1,9 @@
 # Authentication: email + one-time code
 
-Flow: the frontend calls Supabase Auth (`signInWithOtp`, then `verifyOtp` with the code). Supabase issues a JWT; the
-FastAPI backend verifies it and creates a free-plan user on first request.
+Flow: the page sends the address to the API (`POST /auth/otp/request`), Supabase emails a 6-digit code, and the page sends the
+code back (`POST /auth/otp/verify`). The API keeps the tokens in `HttpOnly` cookies, so scripts in the page cannot read
+them, and creates a free-plan user on the first request. `GET /auth/session`, `POST /auth/refresh` and
+`POST /auth/logout` do the rest.
 
 ## Required Supabase setting (easy to miss)
 Supabase's default "Magic Link" email contains a **link, not a code**. To email a code, the template must include
@@ -14,10 +16,12 @@ Supabase's default "Magic Link" email contains a **link, not a code**. To email 
   subject = "Your StudyGPT sign-in code"
   content_path = "./supabase/templates/magic_link.html"
   ```
-  The code length is `[auth.email] otp_length` (default 6); the login screen accepts 6-8 digits.
+  The app takes exactly 6 digits: set the OTP length to 6 (hosted: Authentication > Sign In / Providers > Email).
 - Hosted projects send through a rate-limited built-in mailer; configure custom SMTP before real users.
 
 ## Backend env (never commit values)
+- `STUDYGPT_SUPABASE_URL` and `STUDYGPT_SUPABASE_KEY`: the project URL and *publishable* key.
+- `STUDYGPT_COOKIE_SECURE`: `true` wherever the site uses HTTPS.
 - `STUDYGPT_JWT_SECRET`: HS256 secret (legacy projects).
 - `STUDYGPT_JWT_JWKS_URL`: `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` for projects that sign with
   ES256/RS256 (the default for new projects and the local CLI stack).
@@ -25,14 +29,16 @@ Supabase's default "Magic Link" email contains a **link, not a code**. To email 
 - `STUDYGPT_CORS_ORIGINS`: JSON list of allowed frontend origins, e.g. `["https://app.example.com"]`.
 
 ## Frontend env (`frontend/.env.local`, see `.env.example`)
-`NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (publishable key only).
+`NEXT_PUBLIC_API_URL` only. In development open the app and the API on the same host name (`localhost` for both), or
+the browser will not send the cookies.
 
 ## Students only
 `STUDYGPT_STUDENTS_ONLY=true` trusts the email address in the token, so:
 - Keep **Confirm email** on in Supabase, and turn off sign-in providers you do not use. As a second line of defence the
-  API accepts an address only from an emailed code or link sign-in (the token's `amr` claim), never from a password. The emailed link uses PKCE, so it works only in the browser that asked for it.
+  API accepts an address only from an emailed code or link sign-in (the token's `amr` claim), never from a password.
 - `.edu.xx` and `.ac.xx` are trusted as a class. If a country lets anyone register one, such a domain gets in.
 
-## Known trade-offs
-- The session is kept in browser storage by supabase-js, so an XSS bug would expose it. Answers are rendered as
-  Markdown with raw HTML disabled; keep it that way. Moving to cookie sessions (`@supabase/ssr`) is a later hardening.
+## Cookies
+- `SameSite=Lax`, and any change made with a cookie must carry an `Origin` listed in `STUDYGPT_CORS_ORIGINS`.
+- Code requests and guesses are limited per address and per IP (`app/routers/session.py`).
+- An `Authorization: Bearer` token is still accepted, for tests and non-browser clients.

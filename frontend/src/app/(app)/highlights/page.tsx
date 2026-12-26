@@ -93,7 +93,7 @@ export default function HighlightsPage() {
         <div className="mb-4 flex flex-wrap gap-2">
           <button
             onClick={() => setFilter(null)}
-            className={`rounded-full px-3 py-1 text-sm transition ${!filter ? "bg-fg text-bg" : "bg-surface text-muted hover:text-fg"}`}
+            className={`rounded-full px-3 py-1 text-sm transition ${!filter ? "bg-white text-black" : "bg-surface text-muted hover:text-white"}`}
           >
             All
           </button>
@@ -101,7 +101,7 @@ export default function HighlightsPage() {
             <button
               key={c}
               onClick={() => setFilter(filter === c ? null : c)}
-              className={`rounded-full px-3 py-1 text-sm capitalize transition ${filter === c ? "bg-fg text-bg" : "bg-surface text-muted hover:text-fg"}`}
+              className={`rounded-full px-3 py-1 text-sm capitalize transition ${filter === c ? "bg-white text-black" : "bg-surface text-muted hover:text-white"}`}
             >
               {c}
             </button>
@@ -115,7 +115,7 @@ export default function HighlightsPage() {
         <p className="rounded-2xl border border-dashed border-line p-10 text-center text-muted">
           <Highlighter className="mx-auto mb-2 size-6" />
           {highlights.length === 0
-            ? "No highlights yet. Select text in a document to highlight important passages."
+            ? "No highlights yet. In a chat, open a source under an answer and choose Save highlight."
             : "No highlights match this filter."}
         </p>
       ) : (
@@ -132,7 +132,7 @@ export default function HighlightsPage() {
                     className={`flex items-start gap-3 rounded-xl border border-line bg-surface p-4 border-l-4 ${COLOR_BORDER[h.color] ?? "border-l-yellow-400"}`}
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="italic text-fg">&ldquo;{h.text}&rdquo;</p>
+                      <p className="italic">&ldquo;{h.text}&rdquo;</p>
                       {h.note && <p className="mt-1 text-sm text-muted">{h.note}</p>}
                       {h.page_or_chunk != null && (
                         <p className="mt-1 text-xs text-muted/60">Page {h.page_or_chunk}</p>

@@ -23,6 +23,9 @@ class Started:
     model: str
 
 
+REJECTED_KEY_COOLDOWN_S = 3600.0  # a wrong key stays wrong: do not pay a failed round trip every minute
+
+
 class LLMRouter:
     def __init__(self, providers: list[LLMProvider], cooldown_s: float = 60.0,
                  first_token_timeout_s: float = 25.0, clock: Callable[[], float] = time.monotonic):
@@ -42,9 +45,10 @@ class LLMRouter:
         now = self._clock()
         return [p for p in self.providers if self._blocked_until.get(p.name, 0.0) <= now]
 
-    def _trip(self, provider: LLMProvider, reason: str) -> None:
-        self._blocked_until[provider.name] = self._clock() + self._cooldown_s
-        log.warning("llm provider %s cooling down for %.0fs: %s", provider.name, self._cooldown_s, reason)
+    def _trip(self, provider: LLMProvider, reason: str, seconds: float | None = None) -> None:
+        seconds = self._cooldown_s if seconds is None else seconds
+        self._blocked_until[provider.name] = self._clock() + seconds
+        log.warning("llm provider %s cooling down for %.0fs: %s", provider.name, seconds, reason)
 
     async def stream(self, messages: list[dict], *, max_tokens: int = 1024,
                      temperature: float = 0.2) -> AsyncIterator[Started | str | Usage]:
@@ -64,7 +68,7 @@ class LLMRouter:
             except ProviderError as e:
                 if not e.retryable and e.status not in (401, 403):  # a rejected key is this provider's problem only
                     raise
-                self._trip(provider, str(e))
+                self._trip(provider, str(e), REJECTED_KEY_COOLDOWN_S if e.status in (401, 403) else None)
                 continue
             yield Started(provider.name, provider.model)
             if first is not None:

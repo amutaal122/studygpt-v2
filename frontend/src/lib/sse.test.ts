@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sseStream } from "./api";
 
-vi.mock("./supabase", () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { access_token: "t" } } }) } } }));
-
 function streamOf(chunks: string[]): Response {
   const enc = new TextEncoder();
   const body = new ReadableStream({

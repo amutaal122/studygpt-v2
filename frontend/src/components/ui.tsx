@@ -3,6 +3,7 @@
 import { sameIds, subjectsOf } from "@/lib/subjects";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
+import { useEffect } from "react";
 import { ApiError, type Level } from "@/lib/api";
 import { useDocuments } from "@/lib/useDocuments";
 
@@ -76,7 +77,13 @@ export const LEVEL_OPTIONS: { value: Level | ""; label: string }[] = [
 
 /** Choose which documents to use. An empty selection means all processed documents. */
 export function DocPicker({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
-  const { docs, loaded } = useDocuments();
+  const { docs, loaded, listed } = useDocuments();
+  // Drop picks for documents that have since been deleted.
+  useEffect(() => {
+    if (!listed) return;
+    const kept = value.filter((id) => docs.some((d) => d.id === id));
+    if (kept.length !== value.length) onChange(kept);
+  }, [listed, docs, value, onChange]);
   const ready = docs.filter((d) => d.status === "ready");
   if (!loaded) return <Spinner />;
   if (ready.length === 0) {

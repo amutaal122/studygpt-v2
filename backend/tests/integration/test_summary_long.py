@@ -91,3 +91,17 @@ async def test_huge_material_is_capped_at_six_batches_and_sampled(pg_sessionmake
         app.dependency_overrides.clear()
     assert r.status_code == 200 and len(llm.prompts) == 7  # 6 map + 1 reduce, however long the document
     assert r.json()["coverage"]["sections_total"] == 100
+
+
+async def test_tokens_are_recorded_when_every_provider_goes_down_part_way(pg_sessionmaker, tmp_path):
+    await add_long_doc(pg_sessionmaker, tmp_path)
+    llm = ScriptedProvider([notes(1, 12)], fail_on_call={1})
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            r = await c.post("/summaries", headers=hdr(), json={"kind": "detailed"})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 503
+    async with pg_sessionmaker() as s:
+        row = (await s.execute(select(UsageLedger).where(UsageLedger.feature == "summary"))).scalar_one()
+    assert row.tokens_in > 0 and row.tokens_out > 0

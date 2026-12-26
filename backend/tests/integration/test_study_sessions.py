@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
+from app import studytime
 from app.main import app
+from app.models import Card, Deck, FocusSession, Review, StudySession
 from tests.integration.test_chat import hdr, make_client
 
 
@@ -100,3 +102,37 @@ async def test_short_session_is_not_rounded_away(pg_sessionmaker, tmp_path):
             assert stats["daily_breakdown"][-1]["minutes"] == 0.5
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_today_starts_at_midnight_in_pakistan(pg_sessionmaker, tmp_path):
+    today = studytime.today()
+    early = studytime.day_start(today) + timedelta(seconds=1)  # 00:00:01 there, still yesterday in UTC
+    late = studytime.day_start(today) - timedelta(seconds=1)
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, []) as c:
+            await c.get("/coach", headers=hdr())  # creates alice
+            async with pg_sessionmaker() as s:
+                s.add_all([StudySession(user_id="alice", activity_type="notes", started_at=at, duration_seconds=n)
+                           for at, n in ((early, 600), (late, 60))])
+                s.add_all([FocusSession(user_id="alice", started_at=at, minutes=n, label="f")
+                           for at, n in ((early, 25), (late, 5))])
+                deck = Deck(user_id="alice", title="d")
+                s.add(deck)
+                await s.flush()
+                card = Card(deck_id=deck.id, user_id="alice", ordinal=0, front="f", back="b", due_at=early)
+                s.add(card)
+                await s.flush()
+                s.add_all(Review(card_id=card.id, user_id="alice", rating="good", prev_interval_days=0,
+                                 new_interval_days=1, reviewed_at=at) for at in (early, late))
+                await s.commit()
+            got = {p: (await c.get(p, headers=hdr())).json() for p in
+                   ("/study-sessions/stats", "/coach", "/focus/stats", "/today", "/flashcards/stats", "/progress")}
+    finally:
+        app.dependency_overrides.clear()
+    st = got["/study-sessions/stats"]
+    assert st["today_minutes"] == 10 and st["heatmap"][-1]["date"] == today.isoformat() and st["heatmap"][-2]["minutes"] == 1
+    assert got["/coach"]["goal"]["today_minutes"] == 10 and got["/coach"]["forecast"][0]["date"] == today.isoformat()
+    assert got["/focus/stats"]["today_minutes"] == 25 and got["/focus/stats"]["per_day"][today.isoformat()] == 25
+    assert got["/today"]["date"] == today.isoformat() and got["/today"]["focus_minutes"] == 25
+    assert got["/flashcards/stats"]["reviewed_today"] == 1
+    assert [a["reviews"] for a in got["/progress"]["activity"][-2:]] == [1, 1]

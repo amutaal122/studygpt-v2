@@ -82,7 +82,7 @@ async def _exhaust_quota(maker, user_id="alice"):
         if await s.get(User, user_id) is None:
             s.add(User(id=user_id, plan_code="free"))
             await s.flush()
-        s.add(UsageLedger(user_id=user_id, feature="chat", model="groq/m", tokens_in=150_000, tokens_out=1))
+        s.add(UsageLedger(user_id=user_id, feature="chat", model="groq/m", tokens_in=1_500_000, tokens_out=1))
         s.add(UsageLedger(user_id=user_id, feature="chat", model="byo-groq/m", tokens_in=999_999, tokens_out=0))
         await s.commit()
 
@@ -102,7 +102,7 @@ async def test_own_key_skips_the_caps_and_own_usage_never_counts(pg_sessionmaker
     finally:
         app.dependency_overrides.clear()
     assert blocked.status_code == 429 and allowed.status_code == 200
-    assert usage_before["tokens_used"] == 150_001  # the byo-groq row is not counted
+    assert usage_before["tokens_used"] == 1_500_001  # the byo-groq row is not counted
     assert usage_before["own_keys"] == [] and usage_after["own_keys"] == ["groq"]
 
 

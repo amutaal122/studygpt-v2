@@ -12,6 +12,7 @@ One Linux server runs everything except sign-in, which uses Supabase's cloud ser
 - **Authentication > Email Templates:** paste `supabase/templates/magic_link.html` into **both** "Magic Link" and
   "Confirm signup". Without this the email holds a link, but the app asks for a code.
 - **Authentication > Providers:** keep Email on with "Confirm email" on, and turn off everything you do not use.
+- **Authentication > Sign In / Providers > Email:** set the OTP length to 6.
 - **Authentication > SMTP settings:** enter your email service, then raise the email rate limit to suit your class size.
 - **Settings > API:** note the project URL and the *publishable* key. Never use the secret key here.
 

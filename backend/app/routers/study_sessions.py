@@ -1,11 +1,12 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import studytime
 from app.auth import get_current_user
 from app.coach import streak
 from app.db import get_session
@@ -54,8 +55,8 @@ HEATMAP_DAYS = 84
 
 
 async def seconds_by_day(session: AsyncSession, user_id: str) -> dict:
-    """Seconds studied on each UTC day that has any."""
-    day = cast(func.timezone("UTC", StudySession.started_at), Date)
+    """Seconds studied on each of the student's days that has any."""
+    day = studytime.day_of(StudySession.started_at)
     rows = await session.execute(select(day, func.sum(StudySession.duration_seconds))
                                  .where(StudySession.user_id == user_id).group_by(day))
     return {d: int(n) for d, n in rows.all()}
@@ -63,10 +64,8 @@ async def seconds_by_day(session: AsyncSession, user_id: str) -> dict:
 
 @router.get("/stats")
 async def stats(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
-    now = datetime.now(timezone.utc)
-    today = now.date()
-    today_start = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
-    week_start = today_start - timedelta(days=6)
+    today = studytime.today()
+    week_start = studytime.day_start(today - timedelta(days=6))
 
     by_day = await seconds_by_day(session, user.id)
 

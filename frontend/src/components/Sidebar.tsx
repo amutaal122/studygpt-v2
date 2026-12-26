@@ -1,6 +1,7 @@
 "use client";
 
 import { BarChart3, BookMarked, CalendarCheck, ClipboardCheck, Compass, FileText, Highlighter, KeyRound, Layers, LogOut, MessageSquare, NotebookPen, PanelLeft, Search, Timer, TrendingUp, Pencil, ScrollText, SquarePen, Trash2 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -24,6 +25,8 @@ const NAV = [
   { href: "/flashcards", label: "Flashcards", icon: Layers },
   { href: "/quiz", label: "Quizzes", icon: ClipboardCheck },
 ];
+
+const RECENT = 5; // chats shown before "Show all"
 
 function ChatRow({ c, active, onNavigate }: { c: Conversation; active: boolean; onNavigate: () => void }) {
   const { refreshConversations } = useApp();
@@ -90,6 +93,9 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
   const pathname = usePathname();
   const { conversations, usage } = useApp();
   const { session, signOut } = useAuth();
+  const [allChats, setAllChats] = useState(false);
+  // Newest first from the server. The open chat stays listed even when it is an older one.
+  const shown = allChats ? conversations : conversations.filter((c, i) => i < RECENT || pathname === `/c/${c.id}`);
   const pct = usage && usage.tokens_cap > 0 ? Math.min(100, Math.round((usage.tokens_used / usage.tokens_cap) * 100)) : 0;
   const item = (active: boolean) =>
     `flex items-center gap-3 rounded-lg px-3 py-2 text-[15px] transition hover:bg-white/10 pointer-coarse:min-h-11 ${active ? "bg-white/10" : ""}`;
@@ -97,34 +103,46 @@ export function Sidebar({ onToggle, onNavigate }: { onToggle: () => void; onNavi
   return (
     <div className="flex h-full w-72 flex-col border-r border-line bg-black">
       <div className="flex items-center justify-between px-5 py-4">
-        <Link href="/" onClick={onNavigate} className="text-2xl font-semibold tracking-tight pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">StudyGPT</Link>
+        <Link href="/" onClick={onNavigate} className="flex items-center gap-2 text-2xl font-semibold tracking-tight pointer-coarse:min-h-11">
+          <Image src="/logo-mark.png" alt="" width={32} height={32} unoptimized /> StudyGPT
+        </Link>
         <button onClick={onToggle} aria-label="Close sidebar" className="rounded-lg p-2 text-muted hover:bg-white/10 hover:text-white pointer-coarse:p-3">
           <PanelLeft className="size-5" />
         </button>
       </div>
 
-      <nav className="space-y-1 px-3" aria-label="Main">
+      {/* One scrolling column, so a short screen never squeezes the recent chats out of sight. */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3">
         <Link href="/" onClick={onNavigate} className={item(pathname === "/")}>
           <SquarePen className="size-5" /> New chat
         </Link>
-        {NAV.map(({ href, label, icon: Icon }) => (
-          <Link key={href} href={href} onClick={onNavigate} className={item(pathname.startsWith(href))}>
-            <Icon className="size-5" /> {label}
-          </Link>
-        ))}
-      </nav>
 
-      <div className="mt-5 min-h-0 flex-1 overflow-y-auto px-3">
-        <p className="px-3 pb-2 text-xs font-medium uppercase tracking-wide text-muted">Chats</p>
-        {conversations.length === 0 ? (
-          <p className="px-3 text-sm text-muted">Your chats will appear here.</p>
-        ) : (
-          <ul className="space-y-0.5">
-            {conversations.map((c) => (
-              <ChatRow key={c.id} c={c} active={pathname === `/c/${c.id}`} onNavigate={onNavigate} />
-            ))}
-          </ul>
-        )}
+        <section aria-labelledby="recent-chats" className="mb-4 mt-3">
+          <h2 id="recent-chats" className="px-3 pb-2 text-xs font-medium uppercase tracking-wide text-muted">Recent chats</h2>
+          {conversations.length === 0 ? (
+            <p className="px-3 text-sm text-muted">Your chats will appear here.</p>
+          ) : (
+            <ul className="space-y-0.5">
+              {shown.map((c) => (
+                <ChatRow key={c.id} c={c} active={pathname === `/c/${c.id}`} onNavigate={onNavigate} />
+              ))}
+            </ul>
+          )}
+          {conversations.length > RECENT && (
+            <button onClick={() => setAllChats((v) => !v)} aria-expanded={allChats}
+              className="mt-1 w-full rounded-lg px-3 py-1.5 text-left text-sm text-muted hover:bg-white/10 hover:text-white pointer-coarse:min-h-11">
+              {allChats ? "Show fewer" : `Show all (${conversations.length})`}
+            </button>
+          )}
+        </section>
+
+        <nav className="space-y-1 border-t border-line pb-3 pt-3" aria-label="Main">
+          {NAV.map(({ href, label, icon: Icon }) => (
+            <Link key={href} href={href} onClick={onNavigate} className={item(pathname.startsWith(href))}>
+              <Icon className="size-5" /> {label}
+            </Link>
+          ))}
+        </nav>
       </div>
 
       <div className="px-3 pb-2"><InstallButton /></div>

@@ -39,6 +39,8 @@ export default function TemplatesPage() {
         method: "POST",
         body: JSON.stringify({ template_id: selected.id, title: t }),
       });
+      setBusy(null); // this page is kept for the way back: leave it ready for the next note
+      setSelected(null);
       router.push(`/notes/${n.id}`);
     } catch (err) {
       setError(errorMessage(err));

@@ -158,7 +158,7 @@ async def generate_paper_analysis(session: AsyncSession, user_id: str, router: L
                 if q and norm(q["quote"]) not in seen:
                     seen.add(norm(q["quote"]))
                     found.append(q)
-    except ProviderError as e:
+    except (AllProvidersUnavailable, ProviderError) as e:
         if not answered:
             if tokens_in or tokens_out:
                 await record_usage(session, user_id, "summary", model, tokens_in, tokens_out)
@@ -176,7 +176,7 @@ async def generate_paper_analysis(session: AsyncSession, user_id: str, router: L
                 merge = parse_groups(extract_json(g.text), labels)
                 for q in found:
                     q["topic"] = merge.get(norm(q["topic"]), q["topic"])
-            except (ProviderError, ValueError):
+            except (AllProvidersUnavailable, ProviderError, ValueError):
                 log.warning("paper analysis: topic grouping failed; topics left as written")
     await record_usage(session, user_id, "summary", model, tokens_in, tokens_out)
     if not found:

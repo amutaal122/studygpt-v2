@@ -164,3 +164,14 @@ async def test_card_cap(pg_sessionmaker, tmp_path, monkeypatch):
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 402
+
+
+async def test_cards_already_made_survive_a_retry_with_every_provider_down(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    llm = ScriptedProvider([cj(c1())], fail_on_call={1})
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            deck = await make_deck(c, 2)
+    finally:
+        app.dependency_overrides.clear()
+    assert deck["count"] == 1 and llm.calls == 2

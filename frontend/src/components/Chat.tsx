@@ -10,7 +10,7 @@ import { SpeakButton } from "./SpeakButton";
 import { TodayPanel } from "./TodayPanel";
 import { btnIcon } from "./ui";
 import { noteFromAnswer } from "@/lib/saveNote";
-import { api, ApiError, type Note, streamChat, streamGuide, type Level, type Source, type StoredMessage, type Verification } from "@/lib/api";
+import { api, ApiError, createHighlight, type Note, streamChat, streamGuide, type Level, type Source, type StoredMessage, type Verification } from "@/lib/api";
 import { matchCommands, MODE_LABEL, slashQuery, type AnswerMode, type SlashCommand } from "@/lib/slash";
 import { isPending, useDocuments } from "@/lib/useDocuments";
 
@@ -44,9 +44,9 @@ function readUseLibrary(): boolean {
 let counter = 0;
 const uid = () => `m${Date.now()}-${counter++}`;
 
-export function Chat({ conversationId }: { conversationId?: string }) {
+export function Chat({ conversationId, onStarted }: { conversationId?: string; onStarted?: () => void }) {
   const { refreshConversations, refreshUsage, level, setLevel } = useApp();
-  const { docs, uploading, error: docError, clearError, upload } = useDocuments();
+  const { docs, listed, uploading, error: docError, clearError, upload } = useDocuments();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,6 +57,8 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   const [slashIdx, setSlashIdx] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [listening, setListening] = useState(false);
+  // A document deleted elsewhere must not stay selected.
+  if (listed && selected.some((id) => !docs.some((d) => d.id === id))) setSelected(selected.filter((id) => docs.some((d) => d.id === id)));
   const [useLibrary, setUseLibrary] = useState(readUseLibrary);
   const toggleLibrary = (on: boolean) => { setUseLibrary(on); try { localStorage.setItem("studygpt.useLibrary", on ? "1" : "0"); } catch {} };
   const convRef = useRef<string | null>(conversationId ?? null);
@@ -65,6 +67,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const recRef = useRef<SpeechRecognition | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   // Load an existing conversation.
   useEffect(() => {
@@ -72,7 +75,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     let alive = true;
     api<StoredMessage[]>(`/conversations/${conversationId}/messages`)
       .then((rows) => {
-        if (!alive) return;
+        if (!alive || abortRef.current) return; // never overwrite an answer that is still arriving
         setMessages(rows.map((m) => ({ id: m.id, serverId: m.id, role: m.role, content: m.content, sources: m.citations ?? [], suggestions: m.suggestions ?? undefined, verification: m.verification ?? undefined })));
       })
       .catch((e) => {
@@ -82,7 +85,15 @@ export function Chat({ conversationId }: { conversationId?: string }) {
     return () => { alive = false; };
   }, [conversationId]);
 
-  useEffect(() => () => { abortRef.current?.abort(); recRef.current?.abort(); }, []);
+  // This cleanup also runs when Next only hides the page, and the answer must carry on then.
+  // Only a chat that has really been removed from the page stops its request.
+  useEffect(() => {
+    const root = rootRef.current;
+    return () => {
+      recRef.current?.abort();
+      if (!root?.isConnected) abortRef.current?.abort();
+    };
+  }, []);
 
   const toggleMic = useCallback(() => {
     if (listening) {
@@ -157,7 +168,9 @@ export function Chat({ conversationId }: { conversationId?: string }) {
         if (ev.event === "meta") {
           if (!convRef.current) {
             convRef.current = ev.data.conversation_id;
-            window.history.replaceState(null, "", `/c/${ev.data.conversation_id}`); // no remount: keeps the stream
+            onStarted?.();
+            // Not if the student has already moved to another page: that would rewrite its address.
+            if (window.location.pathname === "/") window.history.replaceState(null, "", `/c/${ev.data.conversation_id}`); // no remount: keeps the stream
           }
         } else if (ev.event === "token") {
           patchLast((m) => ({ ...m, content: m.content + ev.data.text }));
@@ -184,7 +197,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
       refreshConversations();
       refreshUsage();
     }
-  }, [busy, selected, level, mode, useLibrary, refreshConversations, refreshUsage, loadSuggestions]);
+  }, [busy, selected, level, mode, useLibrary, refreshConversations, refreshUsage, loadSuggestions, onStarted]);
 
   // /guide: a staged study guide. Each finished stage is appended as it arrives.
   const runGuide = useCallback(async () => {
@@ -353,7 +366,7 @@ export function Chat({ conversationId }: { conversationId?: string }) {
   );
 
   return (
-    <div className="flex h-full flex-col">
+    <div ref={rootRef} className="flex h-full flex-col">
       <header className="flex justify-end px-4 py-3">
         <select aria-label="Study level" value={level ?? ""} onChange={(e) => setLevel((e.target.value || null) as Level | null)}
           className="rounded-full border border-line bg-black px-3 py-1.5 text-sm outline-none hover:bg-white/10">
@@ -414,6 +427,7 @@ function Bubble({ m, question, onPick }: { m: Msg; question?: string; onPick?: (
                   <span className="max-w-48 truncate">{s.filename}{s.page ? ` · p.${s.page}` : ""}</span>
                 </summary>
                 {s.snippet && <p dir="auto" className="max-w-sm border-t border-line px-3 py-2 text-muted">{s.snippet}…</p>}
+                {!s.library && s.document_id && s.snippet && <SaveHighlight source={s} />}
                 {s.library && s.url && (
                   <p className="border-t border-line px-3 py-2 text-muted">
                     <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-white underline">Open the source</a> · Library · {s.license}
@@ -441,6 +455,27 @@ function Bubble({ m, question, onPick }: { m: Msg; question?: string; onPick?: (
           {m.error}{m.upgrade && " Upgrade options are coming soon."}
         </p>
       )}
+    </div>
+  );
+}
+
+function SaveHighlight({ source }: { source: Source }) {
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  async function save() {
+    setState("saving");
+    try {
+      await createHighlight({ document_id: source.document_id, text: source.snippet!, page_or_chunk: source.page });
+      setState("saved");
+    } catch {
+      setState("error");
+    }
+  }
+  return (
+    <div className="border-t border-line px-3 py-2">
+      <button onClick={save} disabled={state === "saving" || state === "saved"} className="text-muted underline hover:text-white disabled:no-underline pointer-coarse:min-h-11">
+        {state === "saved" ? "Saved to highlights" : state === "saving" ? "Saving…" : "Save highlight"}
+      </button>
+      {state === "error" && <span role="alert" className="ml-2 text-red-300">Could not save. Try again.</span>}
     </div>
   );
 }
