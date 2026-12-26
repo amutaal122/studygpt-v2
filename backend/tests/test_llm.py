@@ -156,3 +156,17 @@ async def test_a_rejected_key_falls_back_to_the_next_provider():
     router = LLMRouter([bad, FakeProvider("gemini", tokens=["ok"])])
     out = [x async for x in router.stream([{"role": "user", "content": "q"}])]
     assert out[0].provider == "gemini" and "ok" in out
+
+
+async def test_a_rejected_key_is_left_alone_for_an_hour_not_a_minute():
+    clock = Clock()
+    bad = FakeProvider("groq", fail_before=ProviderError("groq returned HTTP 401", retryable=False, status=401))
+    router = LLMRouter([bad, FakeProvider("gemini", tokens=["ok"])], cooldown_s=60, clock=clock)
+    ask = lambda: router.stream([{"role": "user", "content": "q"}])  # noqa: E731
+    [x async for x in ask()]
+    clock.t += 120
+    [x async for x in ask()]
+    assert bad.calls == 1
+    clock.t += 3600
+    [x async for x in ask()]
+    assert bad.calls == 2
