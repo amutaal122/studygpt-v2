@@ -7,9 +7,11 @@ One Linux server runs everything except sign-in, which uses Supabase's cloud ser
 2. **A domain** whose DNS A record points at the server.
 3. **A Supabase cloud project** (sign-in only; the app's data stays on your server).
 4. **An email-sending service (SMTP).** Supabase's built-in email is for testing and will not reach students reliably.
+   A personal Gmail works for a first test, but Google caps how many emails it sends a day and may mark them as spam:
+   use a proper email service before a whole class signs up.
 
 ## 1. Supabase
-- **Authentication > Email Templates:** paste `supabase/templates/magic_link.html` into **both** "Magic Link" and
+- **Authentication > Emails > Templates:** paste `supabase/templates/magic_link.html` into **both** "Magic Link" and
   "Confirm signup". Without this the email holds a link, but the app asks for a code.
 - **Authentication > Providers:** keep Email on with "Confirm email" on, and turn off everything you do not use.
 - **Authentication > Sign In / Providers > Email:** set the OTP length to 6.
@@ -36,7 +38,8 @@ openssl rand -hex 32                                              # STUDYGPT_JWT
 openssl rand -base64 32 | tr '+/' '-_'                            # STUDYGPT_KEY_ENCRYPTION_KEY
 ```
 
-Put your own address in `STUDYGPT_STUDENT_EMAILS`, or the students-only rule locks you out.
+Put your own address in `STUDYGPT_STUDENT_EMAILS`, or the students-only rule locks you out. The rule is on unless
+`STUDYGPT_STUDENTS_ONLY=false` is set in `.env`.
 
 ## 3. Start
 ```bash
@@ -46,14 +49,15 @@ docker compose logs -f backend
 ```
 The first start downloads a 2.3 GB model; until "embedding model ready" appears, uploads and searches wait. Then check:
 - `https://your-domain/api/health` says `{"status":"ok"}`
-- signing in sends an email with a code
+- signing in sends an email with a code, and typing it signs you in. Everyone must use the HTTPS address: the sign-in
+  cookies are marked secure and never travel over plain HTTP
 - an uploaded PDF becomes "ready" and a question about it is answered with a page number
 
 ## Updating
 ```bash
 git pull && docker compose up -d --build
 ```
-Database changes are applied before the new version starts. Changing `DOMAIN` or a `SUPABASE_` value also needs `--build`.
+Database changes are applied before the new version starts. Changing `DOMAIN` also needs `--build`; the `SUPABASE_` values do not, but run `docker compose up -d` again so the backend picks them up.
 
 ## Backups
 Every day the database and uploaded files are saved in `deploy/backups/`, newest 7 kept.
