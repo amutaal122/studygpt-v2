@@ -118,13 +118,13 @@ async def _paused(s: AsyncSession, user_id: str) -> bool:
     return now - (last if last.tzinfo else last.replace(tzinfo=timezone.utc)) < PAUSE_FOR
 
 
-async def _mark_off_topic(s: AsyncSession, conversation_id: str, content: str) -> None:
-    """Keep a refused message out of what later turns are answered from."""
+async def _exclude(s: AsyncSession, conversation_id: str, content: str, kind: str) -> None:
+    """Keep a refused or unchecked message out of what later turns are answered from."""
     mid = (await s.execute(select(Message.id).where(
         Message.conversation_id == conversation_id, Message.role == "user", Message.content == content)
         .order_by(Message.created_at.desc()).limit(1))).scalar_one_or_none()
     if mid:
-        await s.execute(update(Message).where(Message.id == mid).values(kind="off_topic"))
+        await s.execute(update(Message).where(Message.id == mid).values(kind=kind))
         await s.commit()
 
 
@@ -214,6 +214,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
             await record_usage(s, user_id, "gate", c.model, c.usage.tokens_in, c.usage.tokens_out)
 
         if label == "unavailable":  # never answer a message nobody could check
+            await _exclude(s, conversation_id, req.message, "error")
             yield meta("none", [], None)
             mid = await save(study_gate.UNAVAILABLE, "error", [], None, 0, 0)
             yield "error", {"code": "gate_unavailable", "message": study_gate.UNAVAILABLE, "message_id": mid}
@@ -225,7 +226,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
             else:
                 paused = await _paused(s, user_id)
                 if label == "off_topic":
-                    await _mark_off_topic(s, conversation_id, req.message)
+                    await _exclude(s, conversation_id, req.message, "off_topic")
                 if paused:
                     reply, kind = study_gate.PAUSED, "off_topic" if label == "off_topic" else "paused"
                 elif label == "off_topic":

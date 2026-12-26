@@ -111,7 +111,7 @@ async def generate_quiz(session: AsyncSession, user_id: str, router: LLMRouter, 
         messages = build_prompt(chunks, ask, types, difficulty, [q.question for q in valid], level)
         try:
             c = await complete(router, messages, max_tokens=3500, temperature=0.4)
-        except ProviderError as e:  # mid-stream failure after the router committed to a provider
+        except (AllProvidersUnavailable, ProviderError) as e:  # mid-stream failure after the router committed to a provider
             log.warning("quiz: provider failed: %s", e)
             if valid:
                 break

@@ -342,3 +342,14 @@ async def test_quota_blocks_generation_but_not_grading_a_deterministic_quiz(pg_s
         app.dependency_overrides.clear()
     assert blocked.status_code == 429 and blocked.json()["detail"]["upgrade"] is True
     assert graded.status_code == 200 and graded.json()["score"] == 2
+
+
+async def test_questions_already_made_survive_a_retry_with_every_provider_down(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    llm = ScriptedProvider([quiz_json(q_mcq1(), q_tf())], fail_on_call={1})
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            r = await create(c)
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 201 and r.json()["count"] == 2 and llm.calls == 2

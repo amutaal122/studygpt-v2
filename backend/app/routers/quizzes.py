@@ -8,14 +8,19 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
+from app.chat import study_gate
+from app.config import Settings, get_settings
 from app.db import get_session
-from app.entitlements import ensure_feature, ensure_quota, record_usage, require_feature
+from app.entitlements import record_usage, require_feature
 from app.llm.base import AllProvidersUnavailable, ProviderError
+from app.llm.byo import user_router
+from app.llm.factory import get_router
 from app.llm.router import LLMRouter
 from app.models import Card, Deck, Quiz, QuizAnswer, QuizAttempt, QuizBookmark, QuizQuestion, User
 from app.levels import Level
 from app.quiz.generate import NoContent, QuizGenerationFailed, generate_quiz
 from app.quiz.grade import Grade, correct_answer_text, grade_auto, grade_short_batch
+from app.ratelimit import get_limiter
 from app.routers.chat import get_llm_router
 
 log = logging.getLogger("studygpt.quiz")
@@ -439,30 +444,66 @@ def _custom_quiz_out(quiz: Quiz, questions: list[QuizQuestion]) -> dict:
     }
 
 
+def _custom_fields(q: CustomQuestionIn) -> dict:
+    """The stored form of a student's own question."""
+    db_type = _map_type(q.type)
+    if db_type == "mcq":
+        answer = str(q.choices.index(q.correct_answer))  # type: ignore[union-attr]
+    elif db_type == "tf":
+        answer = q.correct_answer.lower()
+    else:
+        answer = q.correct_answer
+    return {"type": db_type, "question": q.text, "options": (q.choices or []) if db_type == "mcq" else [],
+            "answer": answer, "topic": q.topic or ""}
+
+
+async def get_gate_router(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session),
+                          settings: Settings = Depends(get_settings)) -> LLMRouter:
+    """get_llm_router without its "no provider" error: writing a quiz needs a model only when it is checked."""
+    return await user_router(session, user.id, settings) or get_router(settings)
+
+
+GATE_CHARS = 4000  # questions are checked together, about one chat message's worth per call
+
+
+async def _require_study(session: AsyncSession, user: User, llm: LLMRouter, settings: Settings, limiter,
+                         questions: list[CustomQuestionIn]) -> None:
+    """The study-only check on a student's own question text and expected answers."""
+    if not settings.study_only or not questions:
+        return
+    await require_feature("quiz")(user, session, settings, limiter)  # the check is an AI call
+    batches: list[str] = []
+    for q in questions:
+        item = f"Question: {q.text}\nAnswer: {q.correct_answer}"
+        if batches and len(batches[-1]) + len(item) < GATE_CHARS:
+            batches[-1] += "\n\n" + item
+        else:
+            batches.append(item)
+    for batch in batches:
+        calls: list = []
+        try:
+            label = await study_gate.classify(llm, "Quiz questions I wrote to revise:\n" + batch, [], calls)
+        except study_gate.GateUnavailable:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, study_gate.UNAVAILABLE)
+        finally:
+            for c in calls:
+                await record_usage(session, user.id, "gate", c.model, c.usage.tokens_in, c.usage.tokens_out)
+        if label != "study":
+            texts = study_gate.NEEDS_HELP if label == "needs_help" else study_gate.OFF_TOPIC
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, study_gate.in_language(texts, batch))
+
+
 @router.post("/custom", status_code=status.HTTP_201_CREATED)
 async def create_custom_quiz(req: CustomQuizCreate, user: User = Depends(get_current_user),
-                             session: AsyncSession = Depends(get_session)):
+                             session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_gate_router),
+                             settings: Settings = Depends(get_settings), limiter=Depends(get_limiter)):
+    await _require_study(session, user, llm, settings, limiter, req.questions)
     quiz = Quiz(user_id=user.id, title=req.title, difficulty="medium", requested=len(req.questions), is_custom=True)
     session.add(quiz)
     await session.flush()
-    questions = []
-    for i, q in enumerate(req.questions):
-        db_type = _map_type(q.type)
-        if db_type == "mcq":
-            answer = str(q.choices.index(q.correct_answer))  # type: ignore[union-attr]
-            options = q.choices or []
-        elif db_type == "tf":
-            answer = q.correct_answer.lower()
-            options = []
-        else:
-            answer = q.correct_answer
-            options = []
-        qq = QuizQuestion(
-            quiz_id=quiz.id, ordinal=i, type=db_type, question=q.text,
-            options=options, answer=answer, topic=q.topic or "", is_custom=True,
-        )
-        session.add(qq)
-        questions.append(qq)
+    questions = [QuizQuestion(quiz_id=quiz.id, ordinal=i, is_custom=True, **_custom_fields(q))
+                 for i, q in enumerate(req.questions)]
+    session.add_all(questions)
     await session.commit()
     return _custom_quiz_out(quiz, questions)
 
@@ -481,31 +522,36 @@ async def list_custom_quizzes(user: User = Depends(get_current_user),
 @router.put("/custom/{quiz_id}")
 async def update_custom_quiz(quiz_id: str, req: CustomQuizUpdate,
                              user: User = Depends(get_current_user),
-                             session: AsyncSession = Depends(get_session)):
+                             session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_gate_router),
+                             settings: Settings = Depends(get_settings), limiter=Depends(get_limiter)):
+    """Questions whose wording, choices and answer are unchanged keep their row, and with it the student's past
+    answers and bookmarks. Only new or changed ones are replaced (and checked)."""
     quiz = await _owned_quiz(session, user, quiz_id)
     if not quiz.is_custom:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only custom quizzes can be edited")
+    old: dict[tuple, list[QuizQuestion]] = defaultdict(list)
+    for q in await _questions(session, quiz.id):
+        old[(q.type, q.question, tuple(q.options), q.answer)].append(q)
+    matched = []
+    for item in req.questions:
+        fields = _custom_fields(item)
+        same = old.get((fields["type"], fields["question"], tuple(fields["options"]), fields["answer"]))
+        matched.append((item, fields, same.pop(0) if same else None))
+    await _require_study(session, user, llm, settings, limiter, [item for item, _, kept in matched if kept is None])
+
     quiz.title = req.title
     quiz.requested = len(req.questions)
-    await session.execute(delete(QuizQuestion).where(QuizQuestion.quiz_id == quiz.id))
+    removed = [q.id for rest in old.values() for q in rest]
+    if removed:
+        await session.execute(delete(QuizQuestion).where(QuizQuestion.id.in_(removed)))
     questions = []
-    for i, q in enumerate(req.questions):
-        db_type = _map_type(q.type)
-        if db_type == "mcq":
-            answer = str(q.choices.index(q.correct_answer))  # type: ignore[union-attr]
-            options = q.choices or []
-        elif db_type == "tf":
-            answer = q.correct_answer.lower()
-            options = []
+    for i, (_, fields, q) in enumerate(matched):
+        if q is None:
+            q = QuizQuestion(quiz_id=quiz.id, ordinal=i, is_custom=True, **fields)
+            session.add(q)
         else:
-            answer = q.correct_answer
-            options = []
-        qq = QuizQuestion(
-            quiz_id=quiz.id, ordinal=i, type=db_type, question=q.text,
-            options=options, answer=answer, topic=q.topic or "", is_custom=True,
-        )
-        session.add(qq)
-        questions.append(qq)
+            q.ordinal, q.topic = i, fields["topic"]
+        questions.append(q)
     await session.commit()
     return _custom_quiz_out(quiz, questions)
 
@@ -528,7 +574,8 @@ async def list_attempts(quiz_id: str, user: User = Depends(get_current_user),
 
 @router.post("/{quiz_id}/submit")
 async def submit(quiz_id: str, req: SubmitRequest, user: User = Depends(get_current_user),
-                 session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+                 session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router),
+                 settings: Settings = Depends(get_settings), limiter=Depends(get_limiter)):
     """Grade a full attempt. Unanswered questions count as wrong. Short answers need the LLM; if it is
     unavailable they are returned as ungraded ('pending') and excluded from the score."""
     quiz = await _owned_quiz(session, user, quiz_id)
@@ -560,8 +607,8 @@ async def submit(quiz_id: str, req: SubmitRequest, user: User = Depends(get_curr
             grades[q.id] = grade_auto(q, resp)
 
     if short_items:
-        ensure_feature(user, "quiz")
-        await ensure_quota(session, user)  # only LLM grading needs quota; MCQ/TF submits never fail on it
+        # Only LLM grading needs quota; MCQ/TF submits never fail on it.
+        await require_feature("quiz")(user, session, settings, limiter)
         try:
             llm_grades, comp = await grade_short_batch(llm, short_items)
             if comp is not None:
@@ -641,15 +688,15 @@ async def missed_questions(quiz_id: str, attempt_id: str, user: User = Depends(g
 
 @router.post("/{quiz_id}/attempts/{attempt_id}/regrade")
 async def regrade(quiz_id: str, attempt_id: str, user: User = Depends(get_current_user),
-                  session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router)):
+                  session: AsyncSession = Depends(get_session), llm: LLMRouter = Depends(get_llm_router),
+                  settings: Settings = Depends(get_settings), limiter=Depends(get_limiter)):
     """Grade the short answers that were left 'pending' because the AI was busy. Nothing pending: no change."""
     quiz = await _owned_quiz(session, user, quiz_id)
     attempt, answers = await _owned_attempt(session, user, quiz, attempt_id)
     questions = await _questions(session, quiz.id)
     pending = [(q, answers[q.id]) for q in questions if q.id in answers and answers[q.id].correct is None]
     if pending:
-        ensure_feature(user, "quiz")
-        await ensure_quota(session, user)
+        await require_feature("quiz")(user, session, settings, limiter)
         try:
             llm_grades, comp = await grade_short_batch(llm, [(q, a.response) for q, a in pending])
         except (AllProvidersUnavailable, ProviderError):
