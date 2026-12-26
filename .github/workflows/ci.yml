@@ -104,6 +104,11 @@ jobs:
             echo "STUDYGPT_EMBEDDER_BACKEND=hash"
           } >> .env
       - run: docker compose build
+      # The hosted machine sometimes has its own service on 443; the job needs both ports.
+      - name: Free ports 80 and 443 (and say what held them)
+        run: |
+          sudo ss -ltnup | grep -E ':(80|443)\s' || echo "nothing listening"
+          sudo fuser -k 80/tcp 443/tcp 443/udp || true
       - run: docker compose up -d
       - name: Site, API, sign-in check, scanned PDFs, writable uploads and a backup all work
         run: |
