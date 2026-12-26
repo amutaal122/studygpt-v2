@@ -139,3 +139,17 @@ async def test_failed_grouping_still_returns_the_report(pg_sessionmaker, tmp_pat
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 200 and "Found **3** questions" in r.json()["content"]
+
+
+async def test_found_questions_are_kept_when_every_provider_goes_down_part_way(pg_sessionmaker, tmp_path):
+    await add_long_doc(pg_sessionmaker, tmp_path)
+    quote = "Detail 3 explains why idea 3 matters for the exam."
+    llm = ScriptedProvider([reply({"source": 4, "quote": quote, "topic": "Idea 3"})], fail_on_call={1})
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            r = await c.post("/summaries", headers=hdr(), json={"kind": "past_paper"})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 200 and quote in r.json()["content"]
+    async with pg_sessionmaker() as s:
+        assert (await s.execute(select(UsageLedger).where(UsageLedger.feature == "summary"))).scalar_one().tokens_in > 0

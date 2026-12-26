@@ -93,3 +93,11 @@ async def test_import_card_cap(pg_sessionmaker, tmp_path):
                          files=_file("overflow.csv", rows))
     app.dependency_overrides.clear()
     assert r.status_code == 402
+
+
+async def test_import_without_a_delimiter_is_a_clear_error(pg_sessionmaker, tmp_path):
+    async with await make_client(pg_sessionmaker, tmp_path) as c:
+        r = await c.post("/flashcards/decks/import", headers=hdr(),
+                         files=_file("words.csv", "photosynthesis\nmitosis\n"))
+    app.dependency_overrides.clear()
+    assert r.status_code == 422

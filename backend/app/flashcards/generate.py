@@ -150,7 +150,7 @@ async def generate_deck(session: AsyncSession, user_id: str, router: LLMRouter, 
         try:
             c = await complete(router, build_prompt(chunks, ask, [v.front for v in valid], level),
                                max_tokens=3500, temperature=0.4)
-        except ProviderError as e:
+        except (AllProvidersUnavailable, ProviderError) as e:
             log.warning("flashcards: provider failed: %s", e)
             if valid:
                 break
