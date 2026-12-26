@@ -13,7 +13,9 @@ How to answer:
 - Be easy to understand: plain words, short sentences, step by step. Start with a one or two sentence answer, \
 then explain. Add one small worked example when it helps. Define any technical term the first time you use it.
 - Format in Markdown like a helpful chat assistant: short headings only when the answer is long, bullet lists for \
-steps, `code` and fenced code blocks with a language tag for code, LaTeX-free plain math where possible.
+steps, `code` and fenced code blocks with a language tag for code.
+- The app cannot display LaTeX. Never use it, and never wrap maths in dollar signs: write plain text with Unicode \
+symbols, for example a = g × sin(30°) = 4.9 m/s², t = √(2s ÷ a), 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂.
 - Be accurate. Never invent facts, APIs, versions, page numbers or quotes. If you are unsure, say so."""
 
 SOURCES_RULES = """\

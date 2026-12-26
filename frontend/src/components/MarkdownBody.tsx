@@ -3,18 +3,22 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Source } from "@/lib/api";
+import { plainMath } from "@/lib/plainMath";
 
 // Turn valid [n] markers into #cite-n links, but never inside code (where [1] is usually an array index).
 // Some models cite as 【1†L1-L3】 or with full-width brackets; treat those like [1].
 const MARK = /[[【〔［]\s*(\d{1,2})(?:†[^\]】〕］\n]*)?\s*[\]】〕］]/g;
 
+/** Tidies the prose of an answer: plain maths, and citation links. Code blocks and inline code stay as written. */
 export function linkCitations(text: string, max: number): string {
-  if (max === 0) return text;
   return text
     .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g)
-    .map((part, i) =>
-      i % 2 === 1 ? part : part.replace(MARK, (m, n) => (Number(n) >= 1 && Number(n) <= max ? `[${n}](#cite-${n})` : m)),
-    )
+    .map((part, i) => {
+      if (i % 2 === 1) return part;
+      const prose = plainMath(part);
+      if (max === 0) return prose;
+      return prose.replace(MARK, (m, n) => (Number(n) >= 1 && Number(n) <= max ? `[${n}](#cite-${n})` : m));
+    })
     .join("");
 }
 
