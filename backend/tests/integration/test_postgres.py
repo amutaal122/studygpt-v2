@@ -113,4 +113,4 @@ async def test_api_upload_to_ready_on_real_postgres(pg_sessionmaker, tmp_path):
         app.dependency_overrides.clear()
 
     assert detail["status"] == "ready" and detail["error"] is None
-    assert usage["plan"] == "free" and usage["tokens_cap"] == 1_000_000
+    assert usage["plan"] == "free" and usage["tokens_cap"] == 1_500_000

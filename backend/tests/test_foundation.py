@@ -26,7 +26,7 @@ async def test_new_user_gets_free_plan(client, auth):
     body = r.json()
     assert body["plan"] == "free"
     assert body["tokens_used"] == 0
-    assert body["tokens_cap"] == 1_000_000
+    assert body["tokens_cap"] == 1_500_000
 
 
 async def test_upload_ok_and_idempotent(client, auth):
@@ -94,7 +94,7 @@ async def test_entitlement_feature_and_quota(sessionmaker):
             await require_feature("notes_ai")(user=user, session=s, settings=settings, limiter=NoLimiter())
         assert e.value.status_code == 402
 
-        await record_usage(s, "u1", "chat", "test-model", 600_000, 400_001)  # over the 1M cap
+        await record_usage(s, "u1", "chat", "test-model", 900_000, 600_001)  # over the 1.5M cap
         with pytest.raises(HTTPException) as e:
             await check(user=user, session=s)
         assert e.value.status_code == 429
