@@ -40,6 +40,8 @@ const looksLikeMath = (s: string) => /[\\^_=]/.test(s) || /^[a-zA-Zθ]$/.test(s)
 /** Plain text for the maths in `text`. Pass only prose: code must be left as it is. */
 export function plainMath(text: string): string {
   return text
-    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g, (_, a, b, c) => convert((a ?? b ?? c).trim()))
+    // Brackets and parentheses are also ordinary Markdown escapes (a citation written \\[1\\]), so they need maths inside.
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, body) => convert(body.trim()))
+    .replace(/\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g, (m, a, b) => (looksLikeMath((a ?? b).trim()) ? convert((a ?? b).trim()) : m))
     .replace(/\$(?!\s)([^$\n]+?)(?<!\s)\$/g, (m, body) => (looksLikeMath(body) ? convert(body) : m));
 }
