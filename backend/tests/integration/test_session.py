@@ -78,6 +78,17 @@ async def test_refresh_renews_or_ends_the_session_without_looping(pg_sessionmake
         app.dependency_overrides.clear()
 
 
+async def test_signing_out_after_the_access_cookie_lapsed_still_ends_the_session(pg_sessionmaker, tmp_path):
+    seen: list = []
+    try:
+        async with await client(pg_sessionmaker, tmp_path, seen) as c:
+            c.cookies.set("sg_refresh", "good")
+            assert (await c.post("/auth/logout", headers=ORIGIN)).status_code == 204
+    finally:
+        app.dependency_overrides.clear()
+    assert [p.rsplit("/", 1)[1] for p, _ in seen] == ["token", "logout"]
+
+
 async def test_codes_cannot_be_requested_or_guessed_without_limit(pg_sessionmaker, tmp_path):
     seen: list = []
     try:

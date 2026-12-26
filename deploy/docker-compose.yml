@@ -46,6 +46,7 @@ services:
       STUDYGPT_SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in deploy/.env}
       STUDYGPT_SUPABASE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?set SUPABASE_PUBLISHABLE_KEY in deploy/.env}
       STUDYGPT_COOKIE_SECURE: "true"
+      STUDYGPT_STUDENTS_ONLY: ${STUDYGPT_STUDENTS_ONLY:-true}  # on unless deploy/.env says otherwise
       STUDYGPT_JWT_JWKS_URL: ${SUPABASE_URL}/auth/v1/.well-known/jwks.json
       STUDYGPT_JWT_ISSUER: ${SUPABASE_URL}/auth/v1
       STUDYGPT_INGESTION_MODE: inline
