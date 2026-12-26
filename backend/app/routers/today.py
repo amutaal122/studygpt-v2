@@ -1,4 +1,4 @@
-"""What to do today, in one call: flashcards due, today's study-plan tasks and focus minutes. Days are UTC."""
+"""What to do today, in one call: flashcards due, today's study-plan tasks and focus minutes. Days follow app/studytime.py."""
 
 from datetime import datetime, timezone
 
@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import studytime
 from app.auth import get_current_user
 from app.db import get_session
 from app.models import Card, FocusSession, StudyPlan, User
@@ -18,8 +19,8 @@ MAX_PLANS = 3
 @router.get("")
 async def today(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
     now = datetime.now(timezone.utc)
-    day = now.date()
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    day = studytime.today()
+    day_start = studytime.day_start(day)
 
     due = (await session.execute(select(func.count(Card.id)).where(
         Card.user_id == user.id, Card.due_at <= now))).scalar_one()

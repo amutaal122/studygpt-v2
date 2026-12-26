@@ -1,13 +1,14 @@
 """One screen of progress: study streak, daily activity, flashcards due, quiz results and weak topics.
-Days are UTC (the student's time zone is not stored)."""
+Days follow app/studytime.py."""
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import studytime
 from app.auth import get_current_user
 from app.db import get_session
 from app.models import Conversation, Document, FocusSession, Message, QuizAttempt, Review, User
@@ -40,7 +41,7 @@ def streaks(days: set[date], today: date) -> tuple[int, int]:
 
 
 async def _per_day(session: AsyncSession, day_col, user_filter, since: datetime, joins=()) -> dict[date, int]:
-    day = cast(func.timezone("UTC", day_col), Date)
+    day = studytime.day_of(day_col)
     stmt = select(day, func.count()).where(user_filter, day_col >= since).group_by(day)
     for j in joins:
         stmt = stmt.join(*j)
@@ -50,8 +51,8 @@ async def _per_day(session: AsyncSession, day_col, user_filter, since: datetime,
 @router.get("")
 async def progress(user: User = Depends(get_current_user), session: AsyncSession = Depends(get_session)):
     now = datetime.now(timezone.utc)
-    today = now.date()
-    since = (now - timedelta(days=WINDOW_DAYS)).replace(hour=0, minute=0, second=0, microsecond=0)
+    today = studytime.today()
+    since = studytime.day_start(today - timedelta(days=WINDOW_DAYS))
 
     reviews = await _per_day(session, Review.reviewed_at, Review.user_id == user.id, since)
     quizzes = await _per_day(session, QuizAttempt.created_at, QuizAttempt.user_id == user.id, since)

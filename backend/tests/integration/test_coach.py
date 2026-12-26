@@ -1,12 +1,13 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
+from app import studytime
 from app.main import app
 from app.models import Card, Deck, StudyPlan, StudySession
 from tests.integration.test_chat import hdr, make_client
 
 
 async def test_coach_and_heatmap(pg_sessionmaker, tmp_path):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(studytime.study_tz())
     noon = now.replace(hour=12, minute=0, second=0, microsecond=0)
     ago = lambda d: noon - timedelta(days=d)  # noqa: E731
     try:

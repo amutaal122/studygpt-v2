@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     supabase_url: str | None = None
     supabase_key: str | None = None
     cookie_secure: bool = False
+    # Where "today" begins, in hours ahead of UTC, for streaks, goals and plans. 5 is Pakistan (no daylight saving).
+    # Usage quotas are not affected (app/entitlements.py counts them in UTC).
+    study_utc_offset_hours: int = Field(default=5, ge=-12, le=14)
     # Students only. When on, everyone else gets a 403 from every endpoint except data export and deletion.
     # School addresses (.edu, .edu.xx, .ac.xx) qualify; the comma-separated lists add more (see app/students.py).
     # Put your own address in student_emails BEFORE turning this on, or you lock yourself out.

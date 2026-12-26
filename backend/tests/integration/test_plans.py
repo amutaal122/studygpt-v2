@@ -84,3 +84,15 @@ async def test_unusable_model_output_is_a_clear_error_not_an_empty_plan(pg_sessi
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 502 and listed == []
+
+
+async def test_plan_keeps_only_the_students_own_documents_once(pg_sessionmaker, tmp_path):
+    await add_doc(pg_sessionmaker, tmp_path)
+    await add_doc(pg_sessionmaker, tmp_path, user_id="bob", doc_id="d2")
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, []) as c:
+            r = await c.post("/plans", headers=hdr(), json={
+                "exam_date": exam_in(5), "topics": ["A"], "document_ids": ["d1", "d2", "nope", "d1"]})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 201 and r.json()["document_ids"] == ["d1"]

@@ -1,11 +1,12 @@
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import studytime
 from app.auth import get_current_user
 from app.chat.prompt import format_sources
 from app.db import get_session
@@ -13,7 +14,7 @@ from app.entitlements import record_usage, require_feature
 from app.llm.base import AllProvidersUnavailable, ProviderError
 from app.llm.complete import complete
 from app.llm.router import LLMRouter
-from app.models import StudyPlan, User
+from app.models import Document, StudyPlan, User
 from app.plan.schedule import MAX_TOPICS, TOPIC_SYSTEM, Topic, build_schedule, clean_topics, parse_topics
 from app.quiz.generate import NoContent
 from app.retrieval import Hit
@@ -28,7 +29,7 @@ MAX_DAYS = 180
 
 
 def _today() -> date:
-    return datetime.now(timezone.utc).date()
+    return studytime.today()
 
 
 class PlanRequest(BaseModel):
@@ -104,9 +105,15 @@ async def create_plan(req: PlanRequest, user: User = Depends(require_feature("su
         if not topics:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not find topics in your documents. Add them yourself or try again.")
 
+    document_ids = list(dict.fromkeys(req.document_ids or []))
+    if document_ids:  # keep only the student's own
+        owned = set((await session.scalars(select(Document.id).where(
+            Document.user_id == user.id, Document.id.in_(document_ids)))).all())
+        document_ids = [d for d in document_ids if d in owned]
+
     days = build_schedule(topics, today, req.exam_date, req.minutes_per_day)
     p = StudyPlan(user_id=user.id, title=req.title, exam_date=req.exam_date, minutes_per_day=req.minutes_per_day,
-                  document_ids=req.document_ids or [], topics=[{"name": t.name, "weight": t.weight} for t in topics],
+                  document_ids=document_ids, topics=[{"name": t.name, "weight": t.weight} for t in topics],
                   days=days)
     session.add(p)
     await session.commit()
