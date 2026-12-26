@@ -82,3 +82,18 @@ docker compose start backend
 | "Invalid or expired token" after sign-in | `SUPABASE_URL` is wrong, or has a slash at the end |
 | Email has a link, not a code | The template was not pasted into both places |
 | Backend restarts repeatedly | Out of memory: use 8 GB, and see `docker compose logs backend` |
+
+## Alternative: website on Vercel, backend elsewhere
+Vercel runs only the website. The backend (Postgres with pgvector, Redis, the 2.3 GB search model) needs a host with at
+least 4 GB RAM, such as Render or Railway.
+
+1. Deploy the backend from `backend/Dockerfile`, with the same variables as `deploy/docker-compose.yml`
+   (`STUDYGPT_DATABASE_URL`, `STUDYGPT_REDIS_URL`, `STUDYGPT_JWT_SECRET`, `STUDYGPT_KEY_ENCRYPTION_KEY`,
+   `STUDYGPT_SUPABASE_URL/KEY`, `STUDYGPT_STUDENT_EMAILS`, `STUDYGPT_COOKIE_SECURE=true`, your model keys) and
+   `STUDYGPT_CORS_ORIGINS=https://<your-project>.vercel.app`.
+2. In Vercel, import the repository with **Root Directory** `frontend`, and set:
+   - `BACKEND_URL` = the backend's address (no trailing slash)
+   - `NEXT_PUBLIC_API_URL` = `https://<your-project>.vercel.app/api`
+
+   The site then forwards `/api` to the backend, so sign-in cookies stay on one address.
+3. Redeploy after changing either value: `NEXT_PUBLIC_API_URL` is baked in at build time.

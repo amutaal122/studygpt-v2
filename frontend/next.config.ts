@@ -19,6 +19,11 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async rewrites() {
+    // On Vercel the API lives on another host. Serving it under /api keeps sign-in cookies same-site.
+    const backend = process.env.BACKEND_URL?.replace(/\/+$/, "");
+    return backend ? [{ source: "/api/:path*", destination: `${backend}/:path*` }] : [];
+  },
   async headers() {
     return [
       {
