@@ -104,6 +104,9 @@ async def _has_ready_docs(s: AsyncSession, user_id: str) -> bool:
     return n > 0
 
 
+OUTSIDE_NOTES = ("The student's documents do not cover this question. Begin with one short line, in the student's "
+                 "language, saying this is not from their documents. Then answer from general knowledge.")
+
 PAUSE_AFTER = 10  # off-topic messages in one day
 PAUSE_FOR = timedelta(minutes=30)
 
@@ -136,6 +139,7 @@ class _Found:
     top: float | None = None
     lib_hits: list = field(default_factory=list)
     refusal: str | None = None  # set when there is nothing to answer from
+    outside_notes: bool = False  # their documents had nothing: answered from general knowledge
 
 
 async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, conversation_id: str,
@@ -191,6 +195,9 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                                                  limit=settings.chat_top_k)
                     hits, top = result.hits, result.top_similarity
                     if retrieval_is_weak(result, settings.chat_min_similarity):
+                        # Nothing chosen and nothing forced: answer from general knowledge, and say so.
+                        if not lib_hits and req.grounding == "auto" and not req.document_ids:
+                            return _Found("general", outside_notes=True)
                         if not lib_hits:
                             return _Found(mode, hits, top,
                                           refusal=language.NOT_FOUND.get(language.detect(req.message) or "", NOT_FOUND))
@@ -246,8 +253,12 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
             return
 
         # 3) Grounded (or general) answer from the free-provider router.
+        open_ended = req.grounding == "auto" and not req.document_ids  # nothing chosen: general knowledge may fill gaps
         messages = build_messages(req.message, hits, history, use_sources=(mode == "sources"), level=req.level,
+                                 open_gap=open_ended,
                                  mode=req.mode, library=bool(lib_hits))
+        if found.outside_notes:
+            messages[0]["content"] += "\n\n" + OUTSIDE_NOTES
         yield meta(mode, hits, top)
 
         parts: list[str] = []
@@ -311,7 +322,8 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 await s.commit()
                 done |= changes
             if mode == "sources" and not cited:
-                done["warning"] = "uncited"  # answer made no valid citation: UI should caution the student
+                # No valid citation: from general knowledge if that was allowed, otherwise the UI should caution the student.
+                done["warning"] = "general" if open_ended else "uncited"
             yield "done", done
         finally:
             if not finished and parts:  # client disconnected mid-answer: keep what was generated

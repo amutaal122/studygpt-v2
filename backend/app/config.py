@@ -99,10 +99,10 @@ class Settings(BaseSettings):
     chat_checker_timeout_s: float = 30.0
     # Below this best cosine similarity (and no keyword hit) the tutor refuses instead of guessing.
     # Calibrated for BGE-M3 with `python -m evals.scope_calibration` (34 answerable / 36 unanswerable questions):
-    # 0.45 wrongly refuses 3% of answerable questions and wrongly lets 25% of unanswerable ones through
-    # (the prompt still makes the model decline those); 0.50 refuses 9% and lets 3% through.
+    # 0.47 wrongly refuses 3% of answerable questions and wrongly lets 8% of unanswerable ones through
+    # (the prompt still makes the model decline those); 0.45 lets 25% through, 0.50 refuses 9%.
     # The value is specific to the embedding model: re-run the calibration after changing it.
-    chat_min_similarity: float = 0.45
+    chat_min_similarity: float = 0.47
 
 
 @lru_cache

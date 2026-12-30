@@ -19,11 +19,11 @@ _WORDS = {
 _VOCAB = {name: set(words.split()) for name, words in _WORDS.items()}
 
 NOT_FOUND = {
-    "Urdu": "مجھے یہ آپ کی دستاویزات میں نہیں ملا۔ سوال دوسرے الفاظ میں پوچھیں، کوئی اور دستاویز منتخب کریں، یا کسی موضوع کے بارے میں پوچھیں۔",
-    "Arabic": "لم أجد هذا في مستنداتك. حاول إعادة صياغة السؤال، أو اختر مستندًا آخر، أو اسألني عن موضوع دراسي.",
-    "Spanish": "No encontré esto en tus documentos. Prueba a reformular la pregunta, elige otro documento o pregúntame sobre un tema.",
-    "French": "Je n'ai pas trouvé cela dans vos documents. Reformulez la question, choisissez un autre document ou posez-moi une question sur un sujet.",
-    "Urdu written in Roman letters": "Mujhe yeh aap ke documents mein nahin mila. Sawal doosre alfaz mein poochein, koi aur document chunein, ya kisi topic ke bare mein poochein.",
+    "Urdu": "مجھے یہ آپ کی دستاویزات میں نہیں ملا۔ سوال دوسرے الفاظ میں پوچھیں، کوئی اور دستاویز منتخب کریں، یا عام معلومات سے جواب کے لیے دستاویز کا انتخاب ہٹا دیں۔",
+    "Arabic": "لم أجد هذا في مستنداتك. حاول إعادة صياغة السؤال، أو اختر مستندًا آخر، أو ألغِ تحديد المستند للحصول على إجابة من المعرفة العامة.",
+    "Spanish": "No encontré esto en tus documentos. Prueba a reformular la pregunta, elige otro documento o quita la selección para recibir una respuesta de conocimiento general.",
+    "French": "Je n'ai pas trouvé cela dans vos documents. Reformulez la question, choisissez un autre document ou désélectionnez-le pour obtenir une réponse de culture générale.",
+    "Urdu written in Roman letters": "Mujhe yeh aap ke documents mein nahin mila. Sawal doosre alfaz mein poochein, koi aur document chunein, ya aam maloomat se jawab ke liye document ko deselect karein.",
 }
 
 

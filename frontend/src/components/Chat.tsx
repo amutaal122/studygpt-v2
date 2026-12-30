@@ -179,7 +179,8 @@ export function Chat({ conversationId, onStarted }: { conversationId?: string; o
         } else if (ev.event === "done") {
           doneId = ev.data.message_id;
           patchLast((m) => ({ ...m, streaming: false, content: ev.data.content ?? m.content, verification: ev.data.verification, serverId: ev.data.message_id, sources: ev.data.citations,
-            warning: ev.data.warning === "uncited" ? "This answer did not cite your documents. Treat it with caution." : undefined }));
+            warning: ev.data.warning === "uncited" ? "This answer did not cite your documents. Treat it with caution."
+              : ev.data.warning === "general" ? "This answer is general knowledge, not from your documents." : undefined }));
         } else if (ev.event === "error") {
           patchLast((m) => ({ ...m, streaming: false, error: ev.data.message }));
         }
