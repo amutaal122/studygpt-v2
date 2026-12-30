@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app import studytime
 from app.chat import language, study_gate
 from app.chat.checker import verify
-from app.chat.prompt import BUSY, GREETING_REPLY, NOT_FOUND, build_messages, canonical_citations, check_citations
+from app.chat.prompt import BUSY, GREETING_REPLY, NOT_FOUND, build_messages, canonical_citations, check_citations, needs_thinking
 from app.chat.scope import is_greeting
 from app.config import Settings
 from app.entitlements import record_usage
@@ -267,7 +267,10 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
         finished = False
         try:
             try:
-                async for item in router.stream(messages, max_tokens=settings.chat_max_tokens):
+                tutor, budget = router, settings.chat_max_tokens
+                if needs_thinking(req.message, req.mode):  # thinking counts against max_tokens, so allow more
+                    tutor, budget = router.deeper(), budget * 2
+                async for item in tutor.stream(messages, max_tokens=budget):
                     if isinstance(item, Started):
                         model = f"{item.provider}/{item.model}"
                     elif isinstance(item, Usage):
@@ -321,9 +324,10 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 await s.execute(update(Message).where(Message.id == mid).values(**changes))
                 await s.commit()
                 done |= changes
-            if mode == "sources" and not cited:
-                # No valid citation: from general knowledge if that was allowed, otherwise the UI should caution the student.
-                done["warning"] = "general" if open_ended else "uncited"
+            if mode == "general":
+                done["warning"] = "general"  # nothing of theirs was used: the UI says so, whatever the model wrote
+            elif not cited:
+                done["warning"] = "uncited"  # answer made no valid citation: UI should caution the student
             yield "done", done
         finally:
             if not finished and parts:  # client disconnected mid-answer: keep what was generated

@@ -10,10 +10,14 @@ from app.retrieval import Hit
 STYLE = """\
 How to answer:
 - Reply in the same language the student wrote in (English, Urdu, Arabic, ...).
-- Be easy to understand: plain words, short sentences, step by step. Start with a one or two sentence answer, \
-then explain. Add one small worked example when it helps. Define any technical term the first time you use it.
-- Format in Markdown like a helpful chat assistant: short headings only when the answer is long, bullet lists for \
-steps, `code` and fenced code blocks with a language tag for code.
+- Start with the answer itself. No greeting, no repeating the question, no closing offer of more help.
+- Match the length to the question: a simple fact needs only a few sentences; a problem or an explanation gets steps.
+- Be easy to understand: plain words, short sentences, step by step. Add one small worked example when it helps. \
+Define any technical term the first time you use it.
+- Format in Markdown: **bold** the key term or final result, short headings only when the answer is long, numbered \
+lists for steps, a table to compare things, `code` and fenced code blocks with a language tag for code.
+- For calculations: what is given, the formula, one step per line, then the answer with units. Check the result \
+before you write it.
 - The app cannot display LaTeX. Never use it, and never wrap maths in dollar signs: write plain text with Unicode \
 symbols, for example a = g × sin(30°) = 4.9 m/s², t = √(2s ÷ a), 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂.
 - Be accurate. Never invent facts, APIs, versions, page numbers or quotes. If you are unsure, say so."""
@@ -69,6 +73,16 @@ def format_sources(hits: list[Hit], start: int = 1) -> str:
             attrs += f' heading="{_clean(h.heading)[:120]}"'
         parts.append(f"<source {attrs}>\n{_clean(h.text)}\n</source>")
     return "\n\n".join(parts)
+
+
+_PROBLEM = re.compile(r"\b(solve|calculate|compute|prove|derive|evaluate|simplify|factori[sz]e|integrat\w*|"
+                      r"differentiat\w*|derivative|probability|equation|how (many|much|far|long|fast))\b|"
+                      r"\d\s*[-+*/^=×÷]\s*\d|\d\D+\d+\D+\d", re.IGNORECASE)
+
+
+def needs_thinking(question: str, mode: str | None = None) -> bool:
+    """A problem to work out (not a fact to look up) is worth a slower, more careful answer."""
+    return mode in ("steps", "exam") or bool(_PROBLEM.search(question))
 
 
 def build_messages(question: str, hits: list[Hit], history: list[tuple[str, str]], *, use_sources: bool,

@@ -41,6 +41,20 @@ class LLMRouter:
         r._blocked_until = self._blocked_until
         return r
 
+    def deeper(self) -> "LLMRouter":
+        """Same providers and cooldowns, with each model asked to think harder where it can."""
+        r = LLMRouter([p.deeper() if hasattr(p, "deeper") else p for p in self.providers], self._cooldown_s,
+                      self._first_token_timeout, self._clock)
+        r._blocked_until = self._blocked_until
+        return r
+
+    def hosted(self) -> "LLMRouter":
+        """Without our own model: it has only been compared as a tutor, so it must not gate, check or generate."""
+        r = LLMRouter([p for p in self.providers if not getattr(p, "own", False)], self._cooldown_s,
+                      self._first_token_timeout, self._clock)
+        r._blocked_until = self._blocked_until
+        return r
+
     def _available(self) -> list[LLMProvider]:
         now = self._clock()
         return [p for p in self.providers if self._blocked_until.get(p.name, 0.0) <= now]
@@ -56,6 +70,7 @@ class LLMRouter:
         if not candidates:
             raise AllProvidersUnavailable("all providers are cooling down")
         for provider in candidates:
+            own = getattr(provider, "own", False)
             agen = provider.stream(messages, max_tokens=max_tokens, temperature=temperature)
             try:
                 first = await asyncio.wait_for(agen.__anext__(), self._first_token_timeout)
@@ -66,9 +81,15 @@ class LLMRouter:
                 await agen.aclose()
                 continue
             except ProviderError as e:
-                if not e.retryable and e.status not in (401, 403):  # a rejected key is this provider's problem only
+                # A rejected key is that provider's problem only, and so is anything from our own server
+                # (Ollama answers 404 when the model is not pulled).
+                if not own and not e.retryable and e.status not in (401, 403):
                     raise
                 self._trip(provider, str(e), REJECTED_KEY_COOLDOWN_S if e.status in (401, 403) else None)
+                continue
+            if own and (first is None or isinstance(first, Usage)):  # it answered with nothing
+                self._trip(provider, "empty answer")
+                await agen.aclose()
                 continue
             yield Started(provider.name, provider.model)
             if first is not None:

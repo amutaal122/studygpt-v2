@@ -10,6 +10,7 @@ os.environ["STUDYGPT_STUDENTS_ONLY"] = "false"  # the gate's own tests turn it o
 os.environ["STUDYGPT_RATE_LIMIT_ENABLED"] = "false"  # rate-limit tests turn it on with their own limiter
 for _k in ("GROQ", "GEMINI", "OPENROUTER"):
     os.environ[f"STUDYGPT_{_k}_API_KEY"] = ""
+os.environ["STUDYGPT_OWN_MODEL_BASE_URL"] = ""  # nor a local model server
 
 import jwt
 import pytest

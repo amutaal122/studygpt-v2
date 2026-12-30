@@ -1,5 +1,6 @@
 """Streaming client for OpenAI-compatible chat endpoints (Groq, OpenRouter, Gemini's compat endpoint)."""
 
+import copy
 import json
 from collections.abc import AsyncIterator
 
@@ -11,13 +12,20 @@ from app.llm.base import ProviderError, Usage
 class OpenAICompatProvider:
     def __init__(self, name: str, base_url: str, api_key: str, model: str, *, stream_usage: bool = True,
                  timeout: float = 60.0, transport: httpx.AsyncBaseTransport | None = None,
-                 extra_body: dict | None = None):
+                 extra_body: dict | None = None, own: bool = False, deep_body: dict | None = None):
         self.name, self.model = name, model
+        self.own = own  # our own model: streamed tutor answers only, and any failure falls back (app/llm/router.py)
         self._extra = extra_body or {}  # provider-specific request fields, e.g. reasoning_effort
+        self._deep = deep_body or {}  # fields that replace those when a question needs more thought
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         self._stream_usage = stream_usage
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0), transport=transport)
+
+    def deeper(self) -> "OpenAICompatProvider":
+        other = copy.copy(self)  # shares the HTTP client
+        other._extra = {**self._extra, **self._deep}
+        return other
 
     async def stream(self, messages: list[dict], *, max_tokens: int, temperature: float) -> AsyncIterator[str | Usage]:
         body: dict = {"model": self.model, "messages": messages, "stream": True,

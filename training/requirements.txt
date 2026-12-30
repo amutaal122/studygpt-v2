@@ -1,0 +1,8 @@
+# For a Colab or Kaggle T4 with Python 3.11 or newer.
+# torch is not listed: both hosts ship a CUDA build (these libraries need 2.6 or newer).
+transformers==5.27.1
+trl==1.21.0
+peft==0.22.0
+accelerate==1.16.0
+datasets==5.2.0
+bitsandbytes==0.51.0

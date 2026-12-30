@@ -17,20 +17,36 @@ def make_provider(provider: str, api_key: str, s: Settings, *, name: str | None 
     label = name or provider
     if provider == "groq":
         # gpt-oss is a reasoning model: reasoning tokens count against max_tokens, so keep them small.
-        extra = {"reasoning_effort": s.groq_reasoning_effort} if s.groq_model.startswith("openai/gpt-oss") else None
-        return OpenAICompatProvider(label, BASE_URLS["groq"], api_key, s.groq_model, extra_body=extra)
+        oss = s.groq_model.startswith("openai/gpt-oss")
+        return OpenAICompatProvider(label, BASE_URLS["groq"], api_key, s.groq_model,
+                                    extra_body={"reasoning_effort": s.groq_reasoning_effort} if oss else None,
+                                    deep_body={"reasoning_effort": "medium"} if oss else None)
     if provider == "gemini":
         # Gemini's OpenAI-compatible endpoint: usage reporting in streams is not assumed, so it is estimated.
-        return OpenAICompatProvider(label, BASE_URLS["gemini"], api_key, s.gemini_model, stream_usage=False)
+        flash = s.gemini_model.startswith("gemini-2.5-flash")  # thinks by default, which only delays easy answers
+        return OpenAICompatProvider(label, BASE_URLS["gemini"], api_key, s.gemini_model, stream_usage=False,
+                                    extra_body={"reasoning_effort": "none"} if flash else None,
+                                    deep_body={"reasoning_effort": "low"} if flash else None)
     if provider == "openrouter":
         return OpenAICompatProvider(label, BASE_URLS["openrouter"], api_key, s.openrouter_model)
     raise ValueError(f"unknown provider {provider!r}")
 
 
+def make_own_provider(s: Settings) -> OpenAICompatProvider | None:
+    """Our own tutor model (Ollama or any OpenAI-compatible server), or None when it is not switched on."""
+    if not (s.own_model_base_url and s.own_model_name):
+        return None
+    # Ollama ignores the key, but an empty "Bearer " header is not a valid header.
+    return OpenAICompatProvider("studygpt", s.own_model_base_url, s.own_model_api_key or "none", s.own_model_name,
+                                own=True)
+
+
 def build_router(s: Settings) -> LLMRouter:
-    """Free providers in priority order; only those with a key configured."""
+    """Our own model first when switched on, then free providers in priority order (those with a key configured)."""
     keys = {"groq": s.groq_api_key, "gemini": s.gemini_api_key, "openrouter": s.openrouter_api_key}
     providers = [make_provider(p, keys[p], s) for p in PROVIDER_ORDER if keys[p]]
+    if own := make_own_provider(s):
+        providers.insert(0, own)
     return LLMRouter(providers, cooldown_s=s.llm_cooldown_s, first_token_timeout_s=s.llm_first_token_timeout_s)
 
 

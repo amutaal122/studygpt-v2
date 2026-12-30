@@ -116,7 +116,7 @@ async def test_uncited_answer_gets_warning(pg_sessionmaker, tmp_path):
     finally:
         app.dependency_overrides.clear()
     assert last(parse_sse(r.text), "done")["warning"] == "uncited"
-    assert last(parse_sse(auto.text), "done")["warning"] == "general"
+    assert last(parse_sse(auto.text), "done")["warning"] == "uncited"
 
 
 async def test_weak_retrieval_refuses_without_calling_the_llm(pg_sessionmaker, tmp_path):
@@ -146,7 +146,7 @@ async def test_weak_retrieval_in_auto_mode_answers_from_general_knowledge_and_sa
     ev = parse_sse(r.text)
     assert ev[0][1]["grounding"] == "general" and ev[0][1]["sources"] == []
     assert "do not cover this question" in llm.last_messages[0]["content"]
-    assert last(ev, "done")["citations"] == [] and llm.calls == 1
+    assert last(ev, "done")["citations"] == [] and llm.calls == 1 and last(ev, "done")["warning"] == "general"
 
 
 async def test_greeting_uses_no_llm_and_no_quota(pg_sessionmaker, tmp_path):
