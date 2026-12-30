@@ -3,7 +3,10 @@ import json
 import httpx
 import pytest
 
+from app.config import Settings
 from app.llm.base import AllProvidersUnavailable, ProviderError, Usage
+from app.llm.complete import complete
+from app.llm.factory import build_router
 from app.llm.openai_compat import OpenAICompatProvider
 from app.llm.router import LLMRouter, Started
 from tests.fakes import Clock, FakeProvider
@@ -170,3 +173,44 @@ async def test_a_rejected_key_is_left_alone_for_an_hour_not_a_minute():
     clock.t += 3600
     [x async for x in ask()]
     assert bad.calls == 2
+
+
+# --- our own tutor model --------------------------------------------------------------------------------
+
+def own_provider(**kw) -> FakeProvider:
+    p = FakeProvider("studygpt", **kw)
+    p.own = True
+    return p
+
+
+def test_own_model_is_off_unless_url_and_name_are_both_set():
+    base = {"jwt_secret": "x" * 32, "groq_api_key": "k", "_env_file": None}
+    for extra in ({}, {"own_model_base_url": "http://localhost:11434/v1"}, {"own_model_name": "studygpt-tutor"}):
+        assert [p.name for p in build_router(Settings(**base, **extra)).providers] == ["groq"]
+    on = build_router(Settings(**base, own_model_base_url="http://localhost:11434/v1", own_model_name="studygpt-tutor"))
+    assert [(p.name, p.own) for p in on.providers] == [("studygpt", True), ("groq", False)]
+    assert on.providers[0].model == "studygpt-tutor"
+
+
+@pytest.mark.parametrize("broken", [
+    {"fail_before": ProviderError("HTTP 404", retryable=False, status=404)},  # model not pulled
+    {"fail_before": ProviderError("connection failed", retryable=True)},  # server not running
+    {"tokens": []},
+    {"tokens": [], "usage": Usage(3, 0)},
+    {"delay": 1.0},
+])
+async def test_own_model_failure_falls_back_to_hosted(broken):
+    router = LLMRouter([own_provider(**broken), FakeProvider("groq", tokens=["ok"])], first_token_timeout_s=0.05)
+    out = await collect(router)
+    assert out == [Started("groq", "m1"), "ok"]
+
+
+async def test_complete_never_uses_our_own_model():
+    own, groq = own_provider(tokens=["mine"]), FakeProvider("groq", tokens=["hosted"])
+    router = LLMRouter([own, groq])
+    assert (await collect(router))[1] == "mine"  # streamed tutor answers do
+    assert (await complete(router, [{"role": "user", "content": "q"}])).text == "hosted"
+    assert (await complete(router.avoiding("groq"), [{"role": "user", "content": "q"}])).text == "hosted"
+    assert own.calls == 1
+    with pytest.raises(AllProvidersUnavailable):  # no hosted model: fail closed, never check with itself
+        await complete(LLMRouter([own]), [{"role": "user", "content": "q"}])

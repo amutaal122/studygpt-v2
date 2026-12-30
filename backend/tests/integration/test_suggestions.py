@@ -62,7 +62,7 @@ async def test_refusals_and_greetings_get_no_suggestions_and_no_llm_call(pg_sess
     llm = ScriptedProvider([json.dumps({"questions": QS})])
     try:
         async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
-            cid, mid = await chat_once(c, message="quantum chromodynamics gluon confinement")  # weak retrieval
+            cid, mid = await chat_once(c, message="quantum chromodynamics gluon confinement", grounding="sources")  # weak retrieval
             r = await c.post(url(cid, mid), headers=hdr())
     finally:
         app.dependency_overrides.clear()

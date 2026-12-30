@@ -14,10 +14,12 @@ class Usage:
 class ProviderError(Exception):
     """A provider call failed. `retryable` = try the next provider (rate limit, 5xx, timeout)."""
 
-    def __init__(self, message: str, retryable: bool = True, status: int | None = None):
+    def __init__(self, message: str, retryable: bool = True, status: int | None = None,
+                 retry_after: float | None = None):
         super().__init__(message)
         self.retryable = retryable
         self.status = status
+        self.retry_after = retry_after  # seconds the provider asked us to wait, when it said so
 
 
 class AllProvidersUnavailable(Exception):

@@ -60,6 +60,13 @@ class Settings(BaseSettings):
     openrouter_api_key: str | None = None
     openrouter_model: str = "google/gemma-4-31b-it:free"
     llm_cooldown_s: float = 60.0
+    # Our own fine-tuned tutor model on an OpenAI-compatible server (Ollama: http://localhost:11434/v1).
+    # OFF unless both the URL and the model name are set. It only writes streamed tutor answers; the hosted
+    # models above are its fallback and still run the study-only gate, the answer checker and every other feature.
+    # Turn it on only after `training/eval.py` says it is no worse (training/EVAL.md).
+    own_model_base_url: str | None = None
+    own_model_name: str | None = None  # e.g. "studygpt-tutor"
+    own_model_api_key: str | None = None  # only for servers that ask for one; Ollama does not
     # Rate limits (Redis). AI requests per user per minute apply even to students using their own key.
     rate_limit_enabled: bool = True
     ai_requests_per_minute: int = 20
@@ -99,10 +106,10 @@ class Settings(BaseSettings):
     chat_checker_timeout_s: float = 30.0
     # Below this best cosine similarity (and no keyword hit) the tutor refuses instead of guessing.
     # Calibrated for BGE-M3 with `python -m evals.scope_calibration` (34 answerable / 36 unanswerable questions):
-    # 0.45 wrongly refuses 3% of answerable questions and wrongly lets 25% of unanswerable ones through
-    # (the prompt still makes the model decline those); 0.50 refuses 9% and lets 3% through.
+    # 0.47 wrongly refuses 3% of answerable questions and wrongly lets 8% of unanswerable ones through
+    # (the prompt still makes the model decline those); 0.45 lets 25% through, 0.50 refuses 9%.
     # The value is specific to the embedding model: re-run the calibration after changing it.
-    chat_min_similarity: float = 0.45
+    chat_min_similarity: float = 0.47
 
 
 @lru_cache

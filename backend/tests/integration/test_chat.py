@@ -110,10 +110,13 @@ async def test_uncited_answer_gets_warning(pg_sessionmaker, tmp_path):
     await _ingest(pg_sessionmaker, tmp_path, "alice", "a1", PHOTO)
     try:
         async with await make_client(pg_sessionmaker, tmp_path, [FakeProvider(tokens=["No markers here."])]) as c:
-            r = await c.post("/chat", headers=hdr(), json={"message": "photosynthesis sunlight?"})
+            r = await c.post("/chat", headers=hdr(), json={"message": "photosynthesis sunlight?",
+                                                           "grounding": "sources"})
+            auto = await c.post("/chat", headers=hdr(), json={"message": "photosynthesis sunlight?"})
     finally:
         app.dependency_overrides.clear()
     assert last(parse_sse(r.text), "done")["warning"] == "uncited"
+    assert last(parse_sse(auto.text), "done")["warning"] == "uncited"
 
 
 async def test_weak_retrieval_refuses_without_calling_the_llm(pg_sessionmaker, tmp_path):
@@ -121,7 +124,8 @@ async def test_weak_retrieval_refuses_without_calling_the_llm(pg_sessionmaker, t
     llm = FakeProvider()
     try:
         async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
-            r = await c.post("/chat", headers=hdr(), json={"message": "quantum chromodynamics lattice gauge"})
+            r = await c.post("/chat", headers=hdr(), json={"message": "quantum chromodynamics lattice gauge",
+                                                           "grounding": "sources"})
     finally:
         app.dependency_overrides.clear()
     ev = parse_sse(r.text)
@@ -129,6 +133,20 @@ async def test_weak_retrieval_refuses_without_calling_the_llm(pg_sessionmaker, t
     assert llm.calls == 0 and done["kind"] == "refusal" and "couldn't find" in answer_text(ev)
     rows = await ledger(pg_sessionmaker, "alice")
     assert len(rows) == 1 and rows[0].tokens_in == 0  # counted toward the daily cap, costs no tokens
+
+
+async def test_weak_retrieval_in_auto_mode_answers_from_general_knowledge_and_says_so(pg_sessionmaker, tmp_path):
+    await _ingest(pg_sessionmaker, tmp_path, "alice", "a1", PHOTO)
+    llm = FakeProvider(tokens=["Not from your documents. It is a theory of the strong force."])
+    try:
+        async with await make_client(pg_sessionmaker, tmp_path, [llm]) as c:
+            r = await c.post("/chat", headers=hdr(), json={"message": "quantum chromodynamics lattice gauge"})
+    finally:
+        app.dependency_overrides.clear()
+    ev = parse_sse(r.text)
+    assert ev[0][1]["grounding"] == "general" and ev[0][1]["sources"] == []
+    assert "do not cover this question" in llm.last_messages[0]["content"]
+    assert last(ev, "done")["citations"] == [] and llm.calls == 1 and last(ev, "done")["warning"] == "general"
 
 
 async def test_greeting_uses_no_llm_and_no_quota(pg_sessionmaker, tmp_path):

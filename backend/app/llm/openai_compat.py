@@ -1,5 +1,6 @@
 """Streaming client for OpenAI-compatible chat endpoints (Groq, OpenRouter, Gemini's compat endpoint)."""
 
+import copy
 import json
 from collections.abc import AsyncIterator
 
@@ -8,16 +9,31 @@ import httpx
 from app.llm.base import ProviderError, Usage
 
 
+def _seconds(value: str | None) -> float | None:
+    """Retry-After as seconds. Its date form is not used by these providers, so it is ignored."""
+    try:
+        return float(value) if value else None
+    except ValueError:
+        return None
+
+
 class OpenAICompatProvider:
     def __init__(self, name: str, base_url: str, api_key: str, model: str, *, stream_usage: bool = True,
                  timeout: float = 60.0, transport: httpx.AsyncBaseTransport | None = None,
-                 extra_body: dict | None = None):
+                 extra_body: dict | None = None, own: bool = False, deep_body: dict | None = None):
         self.name, self.model = name, model
+        self.own = own  # our own model: streamed tutor answers only, and any failure falls back (app/llm/router.py)
         self._extra = extra_body or {}  # provider-specific request fields, e.g. reasoning_effort
+        self._deep = deep_body or {}  # fields that replace those when a question needs more thought
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         self._stream_usage = stream_usage
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0), transport=transport)
+
+    def deeper(self) -> "OpenAICompatProvider":
+        other = copy.copy(self)  # shares the HTTP client
+        other._extra = {**self._extra, **self._deep}
+        return other
 
     async def stream(self, messages: list[dict], *, max_tokens: int, temperature: float) -> AsyncIterator[str | Usage]:
         body: dict = {"model": self.model, "messages": messages, "stream": True,
@@ -31,7 +47,8 @@ class OpenAICompatProvider:
                     await resp.aread()
                     retryable = resp.status_code in (408, 409, 425, 429) or resp.status_code >= 500
                     # Never include the response body in the message: it may echo request content.
-                    raise ProviderError(f"{self.name} returned HTTP {resp.status_code}", retryable, resp.status_code)
+                    raise ProviderError(f"{self.name} returned HTTP {resp.status_code}", retryable, resp.status_code,
+                                        _seconds(resp.headers.get("retry-after")))
                 async for line in resp.aiter_lines():
                     if not line.startswith("data:"):
                         continue

@@ -22,7 +22,11 @@ def estimate(n_chars: int) -> int:
 
 async def complete(router: LLMRouter, messages: list[dict], *, max_tokens: int = 1024,
                    temperature: float = 0.3) -> Completion:
-    """Raises AllProvidersUnavailable / ProviderError from the router."""
+    """Raises AllProvidersUnavailable / ProviderError from the router.
+
+    Hosted models only: whatever is not a streamed tutor answer (gate, checker, quizzes...) never uses our own model."""
+    if isinstance(router, LLMRouter):  # tests pass stand-ins
+        router = router.hosted()
     parts: list[str] = []
     usage: Usage | None = None
     model = "unknown"

@@ -127,9 +127,10 @@ export function Chat({ conversationId, onStarted }: { conversationId?: string; o
     setListening(true);
   }, [listening]);
 
+  // Only a new message moves the page. While an answer streams in, the student scrolls at their own pace.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  }, [messages.length]);
 
   useEffect(() => {
     const ta = taRef.current;
@@ -179,7 +180,8 @@ export function Chat({ conversationId, onStarted }: { conversationId?: string; o
         } else if (ev.event === "done") {
           doneId = ev.data.message_id;
           patchLast((m) => ({ ...m, streaming: false, content: ev.data.content ?? m.content, verification: ev.data.verification, serverId: ev.data.message_id, sources: ev.data.citations,
-            warning: ev.data.warning === "uncited" ? "This answer did not cite your documents. Treat it with caution." : undefined }));
+            warning: ev.data.warning === "uncited" ? "This answer doesn't cite your documents, so it may be general knowledge. Treat it with caution."
+              : ev.data.warning === "general" ? "This answer is general knowledge, not from your documents." : undefined }));
         } else if (ev.event === "error") {
           patchLast((m) => ({ ...m, streaming: false, error: ev.data.message }));
         }
@@ -412,7 +414,7 @@ function Bubble({ m, question, onPick }: { m: Msg; question?: string; onPick?: (
   return (
     <div className="space-y-2">
       <div className={m.streaming ? "caret" : ""}>
-        {m.content ? <Markdown text={m.content} sources={m.sources} /> : m.streaming && !m.progress ? <span className="text-muted">Thinking</span> : null}
+        {m.content ? <Markdown text={m.content} sources={m.sources} /> : m.streaming && !m.progress ? <span className="animate-pulse text-muted">Thinking</span> : null}
         {m.streaming && m.progress && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" />{m.progress}</p>}
       </div>
       {!m.streaming && m.content && !m.error && <AnswerActions text={m.content} question={question} sources={m.sources} />}

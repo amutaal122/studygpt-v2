@@ -3,8 +3,8 @@
 Read this before working on the code. State as of 26 December 2026.
 
 ## What it is
-A study app for students only. It answers from the student's own documents with citations, refuses off-topic
-requests, and helps with exams (predicted questions, summaries, quizzes, flashcards, plans). It runs on free AI
+A study app for students only. It answers from the student's own documents with citations (and from general knowledge,
+with a note, when no document is selected and theirs don't cover the question), refuses off-topic requests, and helps with exams (predicted questions, summaries, quizzes, flashcards, plans). It runs on free AI
 providers or the student's own key.
 
 ## Stack
