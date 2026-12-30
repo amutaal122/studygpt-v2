@@ -15,6 +15,11 @@ def today() -> date:
     return datetime.now(study_tz()).date()
 
 
+def local_date(moment: datetime) -> date:
+    """The student's calendar day of a stored (UTC) timestamp. SQLite hands them back without a zone."""
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(study_tz()).date()
+
+
 def day_start(day: date) -> datetime:
     """The moment `day` begins for the student, in UTC so it compares with stored timestamps."""
     return datetime.combine(day, time(), study_tz()).astimezone(timezone.utc)

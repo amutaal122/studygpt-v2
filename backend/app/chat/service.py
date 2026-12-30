@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app import studytime
 from app.chat import language, study_gate
 from app.chat.checker import verify
 from app.chat.prompt import BUSY, GREETING_REPLY, NOT_FOUND, build_messages, canonical_citations, check_citations
@@ -112,7 +113,7 @@ async def _paused(s: AsyncSession, user_id: str) -> bool:
     now = datetime.now(timezone.utc)
     count, last = (await s.execute(select(func.count(UsageLedger.id), func.max(UsageLedger.created_at)).where(
         UsageLedger.user_id == user_id, UsageLedger.feature == "off_topic",
-        UsageLedger.created_at >= now.replace(hour=0, minute=0, second=0, microsecond=0)))).one()
+        UsageLedger.created_at >= studytime.day_start(studytime.today())))).one()
     if count < PAUSE_AFTER:
         return False
     return now - (last if last.tzinfo else last.replace(tzinfo=timezone.utc)) < PAUSE_FOR
