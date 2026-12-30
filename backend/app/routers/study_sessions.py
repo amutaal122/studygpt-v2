@@ -11,6 +11,7 @@ from app.auth import get_current_user
 from app.coach import streak
 from app.db import get_session
 from app.models import StudySession, User
+from app.routers.progress import activity_days, study_days
 
 router = APIRouter(prefix="/study-sessions", tags=["study-sessions"])
 
@@ -84,7 +85,7 @@ async def stats(user: User = Depends(get_current_user), session: AsyncSession = 
     return {
         "today_minutes": minutes(0),
         "week_minutes": round(sum(by_day.get(today - timedelta(days=i), 0) for i in range(7)) / 60, 1),
-        "streak_days": streak(set(by_day), today),
+        "streak_days": streak(study_days(await activity_days(session, user.id, today)), today),
         "by_activity": by_activity,
         "daily_breakdown": days[-7:],
         "heatmap": days,  # 12 weeks, oldest first

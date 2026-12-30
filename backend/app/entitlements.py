@@ -4,12 +4,13 @@
 429 = quota exhausted for the period (wait or upgrade)
 """
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import studytime
 from app.auth import get_current_user
 from app.config import Settings, get_settings
 from app.db import get_session
@@ -23,12 +24,11 @@ def _upgrade(detail: str, code: int = status.HTTP_402_PAYMENT_REQUIRED) -> HTTPE
 
 
 def _month_start() -> datetime:
-    now = datetime.now(timezone.utc)
-    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return studytime.day_start(studytime.today().replace(day=1))
 
 
 def _day_start() -> datetime:
-    return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    return studytime.day_start(studytime.today())
 
 
 def _shared_pool():

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import studytime
 from app.auth import get_current_user
 from app.chat import study_gate
 from app.config import Settings, get_settings
@@ -251,7 +252,7 @@ async def quiz_analytics(user: User = Depends(get_current_user), session: AsyncS
         percentages.append(pct)
         q = quiz_map.get(a.quiz_id)
         scores_over_time.append({
-            "date": a.created_at.strftime("%Y-%m-%d"),
+            "date": studytime.local_date(a.created_at).isoformat(),
             "score": pct,
             "quiz_title": q.title if q else "Unknown",
         })
@@ -464,6 +465,7 @@ async def get_gate_router(user: User = Depends(get_current_user), session: Async
 
 
 GATE_CHARS = 4000  # questions are checked together, about one chat message's worth per call
+GATE_ITEMS = 8  # and only a few at a time: one off-topic question is easy to miss among many
 
 
 async def _require_study(session: AsyncSession, user: User, llm: LLMRouter, settings: Settings, limiter,
@@ -472,14 +474,14 @@ async def _require_study(session: AsyncSession, user: User, llm: LLMRouter, sett
     if not settings.study_only or not questions:
         return
     await require_feature("quiz")(user, session, settings, limiter)  # the check is an AI call
-    batches: list[str] = []
+    batches: list[list[str]] = []
     for q in questions:
         item = f"Question: {q.text}\nAnswer: {q.correct_answer}"
-        if batches and len(batches[-1]) + len(item) < GATE_CHARS:
-            batches[-1] += "\n\n" + item
+        if batches and len(batches[-1]) < GATE_ITEMS and sum(map(len, batches[-1])) + len(item) < GATE_CHARS:
+            batches[-1].append(item)
         else:
-            batches.append(item)
-    for batch in batches:
+            batches.append([item])
+    for batch in ("\n\n".join(items) for items in batches):
         calls: list = []
         try:
             label = await study_gate.classify(llm, "Quiz questions I wrote to revise:\n" + batch, [], calls)
