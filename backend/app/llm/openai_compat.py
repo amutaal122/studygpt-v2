@@ -9,6 +9,14 @@ import httpx
 from app.llm.base import ProviderError, Usage
 
 
+def _seconds(value: str | None) -> float | None:
+    """Retry-After as seconds. Its date form is not used by these providers, so it is ignored."""
+    try:
+        return float(value) if value else None
+    except ValueError:
+        return None
+
+
 class OpenAICompatProvider:
     def __init__(self, name: str, base_url: str, api_key: str, model: str, *, stream_usage: bool = True,
                  timeout: float = 60.0, transport: httpx.AsyncBaseTransport | None = None,
@@ -39,7 +47,8 @@ class OpenAICompatProvider:
                     await resp.aread()
                     retryable = resp.status_code in (408, 409, 425, 429) or resp.status_code >= 500
                     # Never include the response body in the message: it may echo request content.
-                    raise ProviderError(f"{self.name} returned HTTP {resp.status_code}", retryable, resp.status_code)
+                    raise ProviderError(f"{self.name} returned HTTP {resp.status_code}", retryable, resp.status_code,
+                                        _seconds(resp.headers.get("retry-after")))
                 async for line in resp.aiter_lines():
                     if not line.startswith("data:"):
                         continue

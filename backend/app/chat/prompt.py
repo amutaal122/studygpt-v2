@@ -16,8 +16,8 @@ How to answer:
 Define any technical term the first time you use it.
 - Format in Markdown: **bold** the key term or final result, short headings only when the answer is long, numbered \
 lists for steps, a table to compare things, `code` and fenced code blocks with a language tag for code.
-- For calculations: what is given, the formula, one step per line, then the answer with units. Check the result \
-before you write it.
+- For calculations: what is given, the formula, one step per line, then the answer with units. Do long \
+arithmetic in small steps and check the result before you write it.
 - The app cannot display LaTeX. Never use it, and never wrap maths in dollar signs: write plain text with Unicode \
 symbols, for example a = g × sin(30°) = 4.9 m/s², t = √(2s ÷ a), 6CO₂ + 6H₂O → C₆H₁₂O₆ + 6O₂.
 - Be accurate. Never invent facts, APIs, versions, page numbers or quotes. If you are unsure, say so."""
@@ -76,8 +76,8 @@ def format_sources(hits: list[Hit], start: int = 1) -> str:
 
 
 _PROBLEM = re.compile(r"\b(solve|calculate|compute|prove|derive|evaluate|simplify|factori[sz]e|integrat\w*|"
-                      r"differentiat\w*|derivative|probability|equation|how (many|much|far|long|fast))\b|"
-                      r"\d\s*[-+*/^=×÷]\s*\d|\d\D+\d+\D+\d", re.IGNORECASE)
+                      r"differentiat\w*|derivative|probability|equation|how (many|much|far|long|fast)|"
+                      r"sum of|average|percent\w*|convert)\b|\d\s*%|\d\D+\d", re.IGNORECASE)  # two numbers: usually a sum
 
 
 def needs_thinking(question: str, mode: str | None = None) -> bool:
