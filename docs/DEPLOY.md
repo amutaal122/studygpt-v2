@@ -10,6 +10,25 @@ One Linux server runs everything except sign-in, which uses Supabase's cloud ser
    A personal Gmail works for a first test, but Google caps how many emails it sends a day and may mark them as spam:
    use a proper email service before a whole class signs up.
 
+## A free server: Oracle Cloud and DuckDNS
+Free offers change, so check the current terms when you sign up.
+
+1. Sign up at https://www.oracle.com/cloud/free/ (a card is needed to prove who you are). Pick the home region near
+   your students: it cannot be changed later.
+2. **Compute > Instances > Create instance:** image *Ubuntu*, shape *Ampere (VM.Standard.A1.Flex)* with **2 OCPU and
+   12 GB**, boot volume **50 GB or more**, and download the SSH key. Staying within the "Always Free" label avoids
+   charges. "Out of capacity" means try again later.
+3. **Networking > the instance's subnet > Security list:** add ingress rules from `0.0.0.0/0` for TCP 80 and 443.
+4. At https://www.duckdns.org make a name and set its IP to the instance's public IP. Your `DOMAIN` is
+   `yourname.duckdns.org`.
+5. Connect with `ssh -i your-key ubuntu@SERVER_IP`, then open the server's own firewall too:
+   ```bash
+   sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
+   sudo netfilter-persistent save
+   ```
+
+Oracle may reclaim a free server that sits idle for days, so keep the backups copied elsewhere.
+
 ## 1. Supabase
 - **Authentication > Emails > Templates:** paste `supabase/templates/magic_link.html` into **both** "Magic Link" and
   "Confirm signup". Without this the email holds a link, but the app asks for a code.
