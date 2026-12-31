@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     groq_model: str = "openai/gpt-oss-120b"
     groq_reasoning_effort: str = "low"  # only sent for gpt-oss models
+    # The study-only check runs on every message. Groq counts each model's daily limit separately, so giving it a
+    # smaller model leaves the answer model's allowance for answers. Empty = use the normal chain.
+    groq_gate_model: str = "openai/gpt-oss-20b"
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
     openrouter_api_key: str | None = None

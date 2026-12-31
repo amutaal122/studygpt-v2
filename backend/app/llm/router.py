@@ -30,8 +30,10 @@ MAX_RETRY_AFTER_S = 3600.0
 
 class LLMRouter:
     def __init__(self, providers: list[LLMProvider], cooldown_s: float = 60.0,
-                 first_token_timeout_s: float = 25.0, clock: Callable[[], float] = time.monotonic):
+                 first_token_timeout_s: float = 25.0, clock: Callable[[], float] = time.monotonic,
+                 helper: LLMProvider | None = None):
         self.providers = providers
+        self.helper = helper  # a small model for the study-only check, tried before the others
         self._cooldown_s = cooldown_s
         self._first_token_timeout = first_token_timeout_s
         self._clock = clock
@@ -40,6 +42,14 @@ class LLMRouter:
     def avoiding(self, name: str | None) -> "LLMRouter":
         """Same providers and cooldowns, but `name` goes last: a second opinion from a different model if there is one."""
         r = LLMRouter(sorted(self.providers, key=lambda p: p.name == name), self._cooldown_s, self._first_token_timeout, self._clock)
+        r._blocked_until = self._blocked_until
+        return r
+
+    def for_gate(self) -> "LLMRouter":
+        """The small helper model first, then the hosted chain."""
+        if self.helper is None:
+            return self
+        r = LLMRouter([self.helper, *self.hosted().providers], self._cooldown_s, self._first_token_timeout, self._clock)
         r._blocked_until = self._blocked_until
         return r
 

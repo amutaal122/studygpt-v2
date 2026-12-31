@@ -116,10 +116,10 @@ def parse_label(text: str) -> Label:
 
 async def classify(router: LLMRouter, message: str, history: list[tuple[str, str]], calls: list[Completion]) -> Label:
     """Raises GateUnavailable after one retry. Fills `calls` so the caller can meter them."""
-    for _ in range(2):
+    for chain in (router.for_gate(), router):  # an unreadable reply is retried on the normal models
         try:
             c = await asyncio.wait_for(
-                complete(router, gate_messages(message, history), max_tokens=300, temperature=0.0), TIMEOUT_S)
+                complete(chain, gate_messages(message, history), max_tokens=300, temperature=0.0), TIMEOUT_S)
         except (AllProvidersUnavailable, ProviderError, asyncio.TimeoutError) as e:
             log.warning("gate: no provider (%s)", type(e).__name__)
             continue
