@@ -1,5 +1,5 @@
 {
- "_note": "Machine-written (by Claude) scope-calibration set: passages are textbook-style; in_scope questions are paraphrases answerable from exactly one passage; out_of_scope questions are unrelated or only topically adjacent. Review before relying on small differences.",
+ "_note": "Machine-written (by an AI model) scope-calibration set: passages are textbook-style; in_scope questions are paraphrases answerable from exactly one passage; out_of_scope questions are unrelated or only topically adjacent. Review before relying on small differences.",
  "passages": [
   {
    "id": "bio1",

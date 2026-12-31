@@ -1,5 +1,5 @@
 {
- "_note": "Machine-written (by Claude) follow-up set over the passages of golden_scope.json. `history` holds earlier student messages, oldest first. `passage` is the one that answers the message, null when none does. ru = Urdu in Roman letters. Have a native speaker review before relying on small differences.",
+ "_note": "Machine-written (by an AI model) follow-up set over the passages of golden_scope.json. `history` holds earlier student messages, oldest first. `passage` is the one that answers the message, null when none does. ru = Urdu in Roman letters. Have a native speaker review before relying on small differences.",
  "cases": [
   {
    "id": "f1",
