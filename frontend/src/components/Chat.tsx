@@ -10,7 +10,8 @@ import { SpeakButton } from "./SpeakButton";
 import { TodayPanel } from "./TodayPanel";
 import { btnIcon } from "./ui";
 import { noteFromAnswer } from "@/lib/saveNote";
-import { api, ApiError, createHighlight, type Note, streamChat, streamGuide, type Level, type Source, type StoredMessage, type Verification } from "@/lib/api";
+import { api, ApiError, createHighlight, type Rating, type Note, streamChat, streamGuide, type Level, type Source, type StoredMessage, type Verification } from "@/lib/api";
+import { AnswerRating } from "./AnswerRating";
 import { matchCommands, MODE_LABEL, slashQuery, type AnswerMode, type SlashCommand } from "@/lib/slash";
 import { isPending, useDocuments } from "@/lib/useDocuments";
 
@@ -27,6 +28,7 @@ type Msg = {
   verification?: Verification;
   error?: string;
   upgrade?: boolean;
+  feedback?: Rating | null;
 };
 
 const LEVELS: { value: Level | ""; label: string }[] = [
@@ -76,7 +78,7 @@ export function Chat({ conversationId, onStarted }: { conversationId?: string; o
     api<StoredMessage[]>(`/conversations/${conversationId}/messages`)
       .then((rows) => {
         if (!alive || abortRef.current) return; // never overwrite an answer that is still arriving
-        setMessages(rows.map((m) => ({ id: m.id, serverId: m.id, role: m.role, content: m.content, sources: m.citations ?? [], suggestions: m.suggestions ?? undefined, verification: m.verification ?? undefined })));
+        setMessages(rows.map((m) => ({ id: m.id, serverId: m.id, role: m.role, content: m.content, sources: m.citations ?? [], suggestions: m.suggestions ?? undefined, verification: m.verification ?? undefined, feedback: m.feedback })));
       })
       .catch((e) => {
         if (alive) setMessages([{ id: uid(), role: "assistant", content: "", sources: [], error: e instanceof ApiError ? e.message : "Could not load this chat." }]);
@@ -417,7 +419,7 @@ function Bubble({ m, question, onPick }: { m: Msg; question?: string; onPick?: (
         {m.content ? <Markdown text={m.content} sources={m.sources} /> : m.streaming && !m.progress ? <span className="animate-pulse text-muted">Thinking</span> : null}
         {m.streaming && m.progress && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" />{m.progress}</p>}
       </div>
-      {!m.streaming && m.content && !m.error && <AnswerActions text={m.content} question={question} sources={m.sources} />}
+      {!m.streaming && m.content && !m.error && <AnswerActions text={m.content} question={question} sources={m.sources} serverId={m.serverId} feedback={m.feedback} />}
       {m.sources.length > 0 && (
         <ul className="flex flex-wrap gap-2 pt-1" aria-label="Sources">
           {m.sources.map((s) => (
@@ -495,7 +497,7 @@ function Checked({ v }: { v: Verification }) {
   );
 }
 
-function AnswerActions({ text, question, sources }: { text: string; question?: string; sources: Source[] }) {
+function AnswerActions({ text, question, sources, serverId, feedback }: { text: string; question?: string; sources: Source[]; serverId?: string; feedback?: Rating | null }) {
   const [copied, setCopied] = useState(false);
   const [note, setNote] = useState<{ state: "idle" | "saving" | "saved" | "error"; id?: string }>({ state: "idle" });
   async function copy() {
@@ -522,6 +524,7 @@ function AnswerActions({ text, question, sources }: { text: string; question?: s
         {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
       </button>
       <SpeakButton text={text} label="Read answer aloud" />
+      {serverId && <AnswerRating serverId={serverId} feedback={feedback} />}
       <button onClick={save} disabled={note.state === "saving"} aria-label={label} title={label} className={btnIcon}>
         {note.state === "saving" ? <Loader2 className="size-4 animate-spin" /> : note.state === "saved" ? <Check className="size-4" /> : <BookmarkPlus className="size-4" />}
       </button>

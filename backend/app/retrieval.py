@@ -7,9 +7,12 @@ another user's chunks.
 from dataclasses import dataclass, field
 
 import anyio
-from sqlalchemy import func, select
+from pgvector.sqlalchemy import HALFVEC
+from sqlalchemy import cast, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
+from app.config import get_settings
 from app.ingestion.embedder import Embedder
 from app.models import Chunk, Document
 
@@ -42,6 +45,40 @@ def rrf_fuse(rankings: dict[str, list[str]], k: int = 60) -> dict[str, float]:
     return scores
 
 
+async def nearest(session: AsyncSession, scoped, columns: tuple, embedding, qvec: list[float], limit: int) -> list:
+    """The `limit` rows nearest to `qvec` (cosine) among those `scoped` keeps, as (*columns, distance), nearest first.
+
+    An HNSW index covers everybody's rows and filters afterwards, so a scope that is a small part of the table can
+    come back short or empty. A small scope is therefore compared exactly; only a large one uses the index.
+    """
+    s = get_settings()
+    cap = s.vector_exact_max_chunks
+    in_scope = scoped(select(literal_column("1")).select_from(embedding.class_)).limit(cap + 1).subquery()
+    exact = (await session.execute(select(func.count()).select_from(in_scope))).scalar_one() <= cap
+
+    def rows_with(distance):  # the vectors themselves are not needed, and are slow to send and parse
+        return scoped(select(*columns, distance.label("dist"))).where(embedding.is_not(None)).options(defer(embedding))
+
+    dist = embedding.cosine_distance(qvec)
+    if not exact:
+        # Transaction-local (the `true`), so a pooled connection goes back unchanged. strict_order keeps scanning
+        # until enough rows pass the filter; it is the default in pgvector 1.0 but off in 0.8.
+        await session.execute(select(
+            func.set_config("hnsw.iterative_scan", "strict_order", True),
+            func.set_config("hnsw.ef_search", str(min(1000, max(s.vector_ef_search, limit))), True),
+            func.set_config("hnsw.max_scan_tuples", str(s.vector_max_scan_tuples), True)))
+        half = HALFVEC(embedding.type.dim)
+        by_index = cast(embedding, half).cosine_distance(cast(qvec, half))
+        rows = (await session.execute(rows_with(dist).order_by(by_index).limit(limit))).all()
+        if len(rows) == limit:
+            return sorted(rows, key=lambda r: r.dist)  # the index orders by half-precision distance
+        # The scan gave up early (max_scan_tuples or its memory limit): fall through to the exact answer.
+
+    # "+ 0" makes the ordering an expression no index can serve, whatever the planner estimates.
+    return list((await session.execute(
+        rows_with(dist + literal_column("0")).order_by(literal_column("dist")).limit(limit))).all())
+
+
 async def hybrid_search(
     session: AsyncSession, user_id: str, query: str, embedder: Embedder,
     document_ids: list[str] | None = None, limit: int = 8, candidates: int = 30,
@@ -57,10 +94,8 @@ async def hybrid_search(
             stmt = stmt.where(Document.embedder == embedder.name)
         return stmt
 
-    dist = Chunk.embedding.cosine_distance(qvec).label("dist")
-    vec_rows = (await session.execute(
-        scoped(select(Chunk, Document.filename, dist), vectors=True).order_by(dist).limit(candidates)
-    )).all()
+    vec_rows = await nearest(session, lambda stmt: scoped(stmt, vectors=True), (Chunk, Document.filename),
+                             Chunk.embedding, qvec, candidates)
 
     tsq = func.websearch_to_tsquery("simple", query)
     tsv = func.to_tsvector("simple", Chunk.text)

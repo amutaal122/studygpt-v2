@@ -19,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app import studytime
 from app.chat import language, study_gate
 from app.chat.checker import verify
+from app.chat.context import with_neighbours
+from app.chat.followup import plan_search
 from app.chat.prompt import BUSY, GREETING_REPLY, NOT_FOUND, build_messages, canonical_citations, check_citations, needs_thinking
 from app.chat.scope import is_greeting
 from app.config import Settings
@@ -139,6 +141,7 @@ class _Found:
     top: float | None = None
     lib_hits: list = field(default_factory=list)
     refusal: str | None = None  # set when there is nothing to answer from
+    context: list = field(default_factory=list)  # `hits` with more surrounding text, for the models only
     outside_notes: bool = False  # their documents had nothing: answered from general knowledge
 
 
@@ -171,7 +174,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
             return
 
         # 2) Find what to answer from, while a separate model checks that this is a study message.
-        async def retrieve() -> _Found:
+        async def search(query: str) -> _Found:
             mode = req.grounding
             if mode == "auto":  # ground in the student's documents when they have any (or chose some)
                 mode = "sources" if (req.document_ids or await _has_ready_docs(s, user_id)) else "general"
@@ -181,7 +184,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
             lib_hits: list[Hit] = []
             lib_top: float | None = None
             if req.use_library and req.grounding != "general":
-                lib = await library_search(s, req.message, embedder, limit=LIBRARY_TOP_K)
+                lib = await library_search(s, query, embedder, limit=LIBRARY_TOP_K)
                 if not retrieval_is_weak(lib, settings.chat_min_similarity):
                     lib_hits, lib_top = lib.hits, lib.top_similarity
                     if mode == "general":
@@ -191,7 +194,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 if not has_docs and not lib_hits:
                     return _Found(mode, refusal=NO_DOCS)
                 if has_docs:
-                    result = await hybrid_search(s, user_id, req.message, embedder, document_ids=req.document_ids,
+                    result = await hybrid_search(s, user_id, query, embedder, document_ids=req.document_ids,
                                                  limit=settings.chat_top_k)
                     hits, top = result.hits, result.top_similarity
                     if retrieval_is_weak(result, settings.chat_min_similarity):
@@ -206,6 +209,15 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                     hits = hits + lib_hits
                     top = top if top is not None else lib_top
             return _Found(mode, hits, top, lib_hits)
+
+        async def retrieve() -> _Found:
+            plan = plan_search(req.message, history)  # a follow-up is searched together with its topic
+            found = await search(plan.query)
+            if not plan.supported([h.text for h in found.hits]):
+                found = await search(req.message)  # it brought up something else: judge it on its own words
+            if found.mode == "sources" and not found.refusal:
+                found.context = await with_neighbours(s, user_id, found.hits)
+            return found
 
         checks: list[Completion] = []
 
@@ -254,7 +266,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
 
         # 3) Grounded (or general) answer from the free-provider router.
         open_ended = req.grounding == "auto" and not req.document_ids  # nothing chosen: general knowledge may fill gaps
-        messages = build_messages(req.message, hits, history, use_sources=(mode == "sources"), level=req.level,
+        messages = build_messages(req.message, found.context, history, use_sources=(mode == "sources"), level=req.level,
                                  open_gap=open_ended,
                                  mode=req.mode, library=bool(lib_hits))
         if found.outside_notes:
@@ -308,7 +320,7 @@ async def run_chat(*, maker: async_sessionmaker[AsyncSession], user_id: str, con
                 yield "checking", {"message_id": mid, "citations": cited}
                 calls: list[Completion] = []
                 try:
-                    verdict = await verify(answer, hits, messages, tutor=router,
+                    verdict = await verify(answer, found.context, messages, tutor=router,
                                            checker=router.avoiding((model or "").split("/", 1)[0]), calls=calls,
                                            max_tokens=settings.chat_max_tokens, timeout_s=settings.chat_checker_timeout_s)
                 finally:

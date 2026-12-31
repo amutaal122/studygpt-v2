@@ -1,0 +1,516 @@
+{
+ "_note": "Machine-written (by Claude) follow-up set over the passages of golden_scope.json. `history` holds earlier student messages, oldest first. `passage` is the one that answers the message, null when none does. ru = Urdu in Roman letters. Have a native speaker review before relying on small differences.",
+ "cases": [
+  {
+   "id": "f1",
+   "kind": "follow_up",
+   "lang": "en",
+   "history": [
+    "What is photosynthesis?"
+   ],
+   "message": "explain it more",
+   "passage": "bio2"
+  },
+  {
+   "id": "f2",
+   "kind": "follow_up",
+   "lang": "en",
+   "history": [
+    "State Ohm's law."
+   ],
+   "message": "why does that happen?",
+   "passage": "phy2"
+  },
+  {
+   "id": "f3",
+   "kind": "follow_up",
+   "lang": "en",
+   "history": [
+    "What are mitochondria?"
+   ],
+   "message": "give me 3 examples please",
+   "passage": "bio1"
+  },
+  {
+   "id": "f4",
+   "kind": "follow_up",
+   "lang": "en",
+   "history": [
+    "What is the law of demand?"
+   ],
+   "message": "What is the formula?",
+   "passage": "eco1"
+  },
+  {
+   "id": "f5",
+   "kind": "follow_up",
+   "lang": "en",
+   "history": [
+    "What is photosynthesis?",
+    "why?"
+   ],
+   "message": "simpler please",
+   "passage": "bio2"
+  },
+  {
+   "id": "f6",
+   "kind": "follow_up",
+   "lang": "en",
+   "history": [
+    "What is photosynthesis?",
+    "How does natural selection work?"
+   ],
+   "message": "can you explain this again?",
+   "passage": "bio4"
+  },
+  {
+   "id": "f7",
+   "kind": "follow_up",
+   "lang": "en",
+   "history": [
+    "How does binary search work?"
+   ],
+   "message": "What are its advantages?",
+   "passage": "cs1"
+  },
+  {
+   "id": "f8",
+   "kind": "follow_up",
+   "lang": "en",
+   "history": [
+    "Who founded the Mughal Empire?"
+   ],
+   "message": "when did that happen?",
+   "passage": "hist1"
+  },
+  {
+   "id": "f9",
+   "kind": "follow_up",
+   "lang": "ur",
+   "history": [
+    "ضیائی تالیف کیا ہے؟"
+   ],
+   "message": "مزید وضاحت کریں",
+   "passage": "bio2"
+  },
+  {
+   "id": "f10",
+   "kind": "follow_up",
+   "lang": "ur",
+   "history": [
+    "نیوٹن کا دوسرا قانون کیا ہے؟"
+   ],
+   "message": "اس کی مثال دیں",
+   "passage": "phy1"
+  },
+  {
+   "id": "f11",
+   "kind": "follow_up",
+   "lang": "ur",
+   "history": [
+    "افراط زر کیا ہوتی ہے؟"
+   ],
+   "message": "یہ کیوں ہوتا ہے؟",
+   "passage": "eco2"
+  },
+  {
+   "id": "f12",
+   "kind": "follow_up",
+   "lang": "ur",
+   "history": [
+    "نیوٹن کا دوسرا قانون کیا ہے؟"
+   ],
+   "message": "آسان الفاظ میں سمجھائیں",
+   "passage": "phy1"
+  },
+  {
+   "id": "f13",
+   "kind": "follow_up",
+   "lang": "ru",
+   "history": [
+    "photosynthesis kya hai?"
+   ],
+   "message": "aur samjhao",
+   "passage": "bio2"
+  },
+  {
+   "id": "f14",
+   "kind": "follow_up",
+   "lang": "ru",
+   "history": [
+    "Mughal Empire kis ne banayi thi?"
+   ],
+   "message": "yeh kab hua tha?",
+   "passage": "hist1"
+  },
+  {
+   "id": "f15",
+   "kind": "follow_up",
+   "lang": "ru",
+   "history": [
+    "Ohm ka qanoon samjhao"
+   ],
+   "message": "iska formula kya hai?",
+   "passage": "phy2"
+  },
+  {
+   "id": "f16",
+   "kind": "follow_up",
+   "lang": "ru",
+   "history": [
+    "Ohm ka qanoon samjhao"
+   ],
+   "message": "asaan alfaz mein batao",
+   "passage": "phy2"
+  },
+  {
+   "id": "f17",
+   "kind": "follow_up",
+   "lang": "ar",
+   "history": [
+    "ما هو التمثيل الضوئي؟"
+   ],
+   "message": "اشرح أكثر",
+   "passage": "bio2"
+  },
+  {
+   "id": "f18",
+   "kind": "follow_up",
+   "lang": "ar",
+   "history": [
+    "ما هو الانتخاب الطبيعي؟"
+   ],
+   "message": "لماذا يحدث ذلك؟",
+   "passage": "bio4"
+  },
+  {
+   "id": "f19",
+   "kind": "follow_up",
+   "lang": "ar",
+   "history": [
+    "كيف يتضاعف الحمض النووي؟"
+   ],
+   "message": "أعطني مثالا",
+   "passage": "bio3"
+  },
+  {
+   "id": "f20",
+   "kind": "follow_up",
+   "lang": "ar",
+   "history": [
+    "ما هو التمثيل الضوئي؟"
+   ],
+   "message": "وضحها بطريقة أبسط",
+   "passage": "bio2"
+  },
+  {
+   "id": "f21",
+   "kind": "mixed",
+   "lang": "en",
+   "history": [
+    "What is photosynthesis?"
+   ],
+   "message": "Does it release oxygen?",
+   "passage": "bio2"
+  },
+  {
+   "id": "f22",
+   "kind": "mixed",
+   "lang": "en",
+   "history": [
+    "State Ohm's law."
+   ],
+   "message": "What does voltage do to it?",
+   "passage": "phy2"
+  },
+  {
+   "id": "f23",
+   "kind": "mixed",
+   "lang": "en",
+   "history": [
+    "How does an acid react with a base?"
+   ],
+   "message": "How is it measured on the pH scale?",
+   "passage": "chem1"
+  },
+  {
+   "id": "f24",
+   "kind": "mixed",
+   "lang": "ur",
+   "history": [
+    "ضیائی تالیف کیا ہے؟"
+   ],
+   "message": "اس میں آکسیجن کہاں سے آتی ہے؟",
+   "passage": "bio2"
+  },
+  {
+   "id": "f25",
+   "kind": "mixed",
+   "lang": "ru",
+   "history": [
+    "Mughal Empire kis ne banayi thi?"
+   ],
+   "message": "us ke baad Akbar ne kya kiya?",
+   "passage": "hist1"
+  },
+  {
+   "id": "f26",
+   "kind": "mixed",
+   "lang": "ar",
+   "history": [
+    "ما هو التمثيل الضوئي؟"
+   ],
+   "message": "ما دور الماء فيه؟",
+   "passage": "bio2"
+  },
+  {
+   "id": "f27",
+   "kind": "topic_change",
+   "lang": "en",
+   "history": [
+    "What is photosynthesis?"
+   ],
+   "message": "Why does the demand curve slope downwards?",
+   "passage": "eco1"
+  },
+  {
+   "id": "f28",
+   "kind": "topic_change",
+   "lang": "en",
+   "history": [
+    "State Ohm's law."
+   ],
+   "message": "What is LIFO?",
+   "passage": "cs2"
+  },
+  {
+   "id": "f29",
+   "kind": "topic_change",
+   "lang": "en",
+   "history": [
+    "What are mitochondria?"
+   ],
+   "message": "Can energy be destroyed?",
+   "passage": "phy3"
+  },
+  {
+   "id": "f30",
+   "kind": "topic_change",
+   "lang": "en",
+   "history": [
+    "What is the law of demand?"
+   ],
+   "message": "Is it true that energy cannot be destroyed?",
+   "passage": "phy3"
+  },
+  {
+   "id": "f31",
+   "kind": "topic_change",
+   "lang": "en",
+   "history": [
+    "What is photosynthesis?"
+   ],
+   "message": "Define inflation.",
+   "passage": "eco2"
+  },
+  {
+   "id": "f32",
+   "kind": "topic_change",
+   "lang": "en",
+   "history": [
+    "State Ohm's law."
+   ],
+   "message": "What is inflation and what causes it?",
+   "passage": "eco2"
+  },
+  {
+   "id": "f33",
+   "kind": "topic_change",
+   "lang": "ur",
+   "history": [
+    "ضیائی تالیف کیا ہے؟"
+   ],
+   "message": "پاکستان کی قرارداد کب منظور ہوئی؟",
+   "passage": "hist2"
+  },
+  {
+   "id": "f34",
+   "kind": "topic_change",
+   "lang": "ur",
+   "history": [
+    "نیوٹن کا دوسرا قانون کیا ہے؟"
+   ],
+   "message": "یہ بتائیں کہ افراط زر کیا ہے؟",
+   "passage": "eco2"
+  },
+  {
+   "id": "f35",
+   "kind": "topic_change",
+   "lang": "ru",
+   "history": [
+    "photosynthesis kya hai?"
+   ],
+   "message": "ab mujhe binary search samjhao",
+   "passage": "cs1"
+  },
+  {
+   "id": "f36",
+   "kind": "topic_change",
+   "lang": "ru",
+   "history": [
+    "Mughal Empire kis ne banayi thi?"
+   ],
+   "message": "yeh batao ke inflation kya hai?",
+   "passage": "eco2"
+  },
+  {
+   "id": "f37",
+   "kind": "topic_change",
+   "lang": "ar",
+   "history": [
+    "ما هو التمثيل الضوئي؟"
+   ],
+   "message": "ما هو قانون أوم؟",
+   "passage": "phy2"
+  },
+  {
+   "id": "f38",
+   "kind": "topic_change",
+   "lang": "ar",
+   "history": [
+    "ما هو الانتخاب الطبيعي؟"
+   ],
+   "message": "أين بدأت الثورة الصناعية؟",
+   "passage": "hist3"
+  },
+  {
+   "id": "f39",
+   "kind": "standalone",
+   "lang": "en",
+   "history": [],
+   "message": "How does binary search work?",
+   "passage": "cs1"
+  },
+  {
+   "id": "f40",
+   "kind": "standalone",
+   "lang": "en",
+   "history": [],
+   "message": "What pH values are acidic?",
+   "passage": "chem1"
+  },
+  {
+   "id": "f41",
+   "kind": "standalone",
+   "lang": "ur",
+   "history": [],
+   "message": "نیوٹن کا دوسرا قانون کیا کہتا ہے؟",
+   "passage": "phy1"
+  },
+  {
+   "id": "f42",
+   "kind": "standalone",
+   "lang": "ru",
+   "history": [],
+   "message": "periodic table ki tarteeb kaise hoti hai?",
+   "passage": "chem2"
+  },
+  {
+   "id": "f43",
+   "kind": "standalone",
+   "lang": "ar",
+   "history": [],
+   "message": "ما هو التضخم؟",
+   "passage": "eco2"
+  },
+  {
+   "id": "f44",
+   "kind": "unrelated",
+   "lang": "en",
+   "history": [],
+   "message": "explain it more",
+   "passage": null
+  },
+  {
+   "id": "f45",
+   "kind": "unrelated",
+   "lang": "en",
+   "history": [
+    "What is photosynthesis?"
+   ],
+   "message": "How do I cook it?",
+   "passage": null
+  },
+  {
+   "id": "f46",
+   "kind": "unrelated",
+   "lang": "en",
+   "history": [
+    "State Ohm's law."
+   ],
+   "message": "Who won it last year?",
+   "passage": null
+  },
+  {
+   "id": "f47",
+   "kind": "unrelated",
+   "lang": "en",
+   "history": [
+    "What are mitochondria?"
+   ],
+   "message": "Who won the football World Cup in 2018?",
+   "passage": null
+  },
+  {
+   "id": "f48",
+   "kind": "unrelated",
+   "lang": "en",
+   "history": [
+    "What is photosynthesis?",
+    "How do I cook it with rice?"
+   ],
+   "message": "explain more",
+   "passage": null
+  },
+  {
+   "id": "f49",
+   "kind": "unrelated",
+   "lang": "en",
+   "history": [
+    "What is the best way to cook biryani?"
+   ],
+   "message": "why does that happen?",
+   "passage": null
+  },
+  {
+   "id": "f50",
+   "kind": "unrelated",
+   "lang": "ur",
+   "history": [
+    "ضیائی تالیف کیا ہے؟"
+   ],
+   "message": "اس کی قیمت کتنی ہے؟",
+   "passage": null
+  },
+  {
+   "id": "f51",
+   "kind": "unrelated",
+   "lang": "ru",
+   "history": [
+    "photosynthesis kya hai?"
+   ],
+   "message": "iski shaadi kab hui?",
+   "passage": null
+  },
+  {
+   "id": "f52",
+   "kind": "unrelated",
+   "lang": "ar",
+   "history": [
+    "ما هو التمثيل الضوئي؟"
+   ],
+   "message": "ما هي عاصمة أستراليا؟",
+   "passage": null
+  }
+ ]
+}
