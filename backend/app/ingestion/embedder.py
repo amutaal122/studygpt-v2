@@ -2,6 +2,8 @@ import hashlib
 import math
 import re
 import threading
+from array import array
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -87,6 +89,38 @@ class SentenceTransformerEmbedder:
         return self._encode([self.profile.query_prefix + text])[0]
 
 
+class CachedQueryEmbedder:
+    """Remembers the vectors of recent queries: one chat message searches the documents and the library with the
+    same text, and a model run takes most of the search time on a CPU. Document vectors are never kept.
+
+    In memory only, least recently used first out. `size` entries of 1024 numbers take about 8 KB each.
+    """
+
+    def __init__(self, inner: Embedder, size: int = 256):
+        self._inner = inner
+        self.dim, self.name = inner.dim, inner.name
+        self._size = size
+        self._seen: OrderedDict[tuple[str, str], array] = OrderedDict()
+        self._guard = threading.Lock()  # searches run in worker threads
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return self._inner.embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        key = (self.name, text)
+        with self._guard:
+            if (hit := self._seen.get(key)) is not None:
+                self._seen.move_to_end(key)
+                return hit.tolist()
+        vec = self._inner.embed_query(text)  # outside the lock: a slow model run must not block cached queries
+        with self._guard:
+            self._seen[key] = array("d", vec)
+            self._seen.move_to_end(key)
+            while len(self._seen) > self._size:
+                self._seen.popitem(last=False)
+        return vec
+
+
 _cached: Embedder | None = None
 _lock = threading.Lock()  # the startup warm-up and a first request must not load the model twice
 
@@ -115,5 +149,5 @@ def _load(backend: str, model_name: str, dim: int, truncate_dim: int | None, max
                 f"Embedder dimension {emb.dim} != configured embedding_dim {dim}; "
                 f"the database column is vector({dim}). Changing models needs a migration + re-embed."
             )
-        _cached = emb
+        _cached = CachedQueryEmbedder(emb)
     return _cached

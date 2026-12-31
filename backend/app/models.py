@@ -122,6 +122,7 @@ class Message(Base):
     __table_args__ = (
         CheckConstraint("role IN ('user','assistant')", name="ck_messages_role"),
         CheckConstraint("tokens_in >= 0 AND tokens_out >= 0", name="ck_messages_tokens"),
+        CheckConstraint("feedback IN ('up','wrong','unclear','off_source','other')", name="ck_messages_feedback"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -133,6 +134,7 @@ class Message(Base):
     suggestions: Mapped[list | None] = mapped_column(JSON, nullable=True)  # follow-up questions, generated on demand
     verification: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # {status, revised, unsupported}
     model: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    feedback: Mapped[str | None] = mapped_column(String(16), nullable=True)  # the student's rating: 'up', or what was wrong
     tokens_in: Mapped[int] = mapped_column(Integer, default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
@@ -393,9 +395,10 @@ class StudySession(Base):
 class Chunk(Base):
     __tablename__ = "chunks"
     __table_args__ = (
-        # Postgres-only retrieval indexes (kept in sync with migration 0001)
-        Index("ix_chunks_embedding_hnsw", "embedding", postgresql_using="hnsw",
-              postgresql_ops={"embedding": "vector_cosine_ops"}).ddl_if(dialect="postgresql"),
+        # Postgres-only retrieval indexes (kept in sync with migrations 0001 and 0030). Half precision: a third of
+        # the size. app/retrieval.py must use the same cast, and it scores the rows found with the full vectors.
+        Index("ix_chunks_embedding_hnsw", sql_text("(embedding::halfvec(1024)) halfvec_cosine_ops"),
+              postgresql_using="hnsw").ddl_if(dialect="postgresql"),
         Index("ix_chunks_text_fts", sql_text("to_tsvector('simple', text)"),
               postgresql_using="gin").ddl_if(dialect="postgresql"),
     )
@@ -480,8 +483,8 @@ class LibrarySource(Base):
 class LibraryChunk(Base):
     __tablename__ = "library_chunks"
     __table_args__ = (
-        Index("ix_library_chunks_embedding_hnsw", "embedding", postgresql_using="hnsw",
-              postgresql_ops={"embedding": "vector_cosine_ops"}).ddl_if(dialect="postgresql"),
+        Index("ix_library_chunks_embedding_hnsw", sql_text("(embedding::halfvec(1024)) halfvec_cosine_ops"),
+              postgresql_using="hnsw").ddl_if(dialect="postgresql"),
         Index("ix_library_chunks_text_fts", sql_text("to_tsvector('simple', text)"),
               postgresql_using="gin").ddl_if(dialect="postgresql"),
     )

@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     embedder_truncate_dim: int | None = None  # Matryoshka truncation (EmbeddingGemma: 512/256/128)
     embedder_max_seq_length: int = 512
     chunk_max_chars: int = 1500
+    # Vector search (app/retrieval.py). Up to this many chunks in scope (one student's documents, or the library) are
+    # compared one by one: perfect recall, cost grows with the scope only. Larger scopes use the HNSW index.
+    vector_exact_max_chunks: int = Field(default=10_000, ge=0)
+    vector_ef_search: int = Field(default=100, ge=1, le=1000)  # HNSW candidate list; never below the rows asked for
+    vector_max_scan_tuples: int = Field(default=20_000, ge=1)  # where a filtered HNSW scan gives up
     # Who reads uploaded documents. celery: a separate worker. inline: this API process, one at a time (small machines,
     # one API process only). off: nobody, uploads stay pending (tests).
     ingestion_mode: Literal["celery", "inline", "off"] = "celery"
@@ -55,6 +60,9 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     groq_model: str = "openai/gpt-oss-120b"
     groq_reasoning_effort: str = "low"  # only sent for gpt-oss models
+    # The study-only check runs on every message. Groq counts each model's daily limit separately, so giving it a
+    # smaller model leaves the answer model's allowance for answers. Empty = use the normal chain.
+    groq_gate_model: str = "openai/gpt-oss-20b"
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
     openrouter_api_key: str | None = None

@@ -249,7 +249,14 @@ export type StoredMessage = {
   citations: Source[];
   suggestions: string[] | null;
   verification?: Verification | null;
+  feedback?: Rating | null;
 };
+
+export type Rating = "up" | "wrong" | "unclear" | "off_source" | "other";
+
+export async function rateAnswer(messageId: string, rating: Rating | null): Promise<void> {
+  return api<void>(`/messages/${messageId}/feedback`, { method: "PUT", body: JSON.stringify({ rating }) });
+}
 
 /** An API error with a message that is safe to show the student. */
 export class ApiError extends Error {

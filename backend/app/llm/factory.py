@@ -47,7 +47,12 @@ def build_router(s: Settings) -> LLMRouter:
     providers = [make_provider(p, keys[p], s) for p in PROVIDER_ORDER if keys[p]]
     if own := make_own_provider(s):
         providers.insert(0, own)
-    return LLMRouter(providers, cooldown_s=s.llm_cooldown_s, first_token_timeout_s=s.llm_first_token_timeout_s)
+    helper = None
+    if s.groq_api_key and s.groq_gate_model and s.groq_gate_model != s.groq_model:
+        small = s.model_copy(update={"groq_model": s.groq_gate_model})
+        helper = make_provider("groq", s.groq_api_key, small, name="groq-gate")  # its own cooldown and usage rows
+    return LLMRouter(providers, cooldown_s=s.llm_cooldown_s, first_token_timeout_s=s.llm_first_token_timeout_s,
+                     helper=helper)
 
 
 def get_router(s: Settings) -> LLMRouter:

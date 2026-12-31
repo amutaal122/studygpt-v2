@@ -1,5 +1,6 @@
 import json
 from collections.abc import AsyncIterator
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -86,6 +87,7 @@ class MessageOut(BaseModel):
     citations: list
     suggestions: list | None = None
     verification: dict | None = None
+    feedback: str | None = None
     created_at: object
 
 
@@ -161,3 +163,21 @@ async def message_suggestions(conversation_id: str, message_id: str,
     except AllProvidersUnavailable:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The AI service is busy. Please try again in a minute.")
     return {"questions": qs}
+
+
+class FeedbackIn(BaseModel):
+    rating: Literal["up", "wrong", "unclear", "off_source", "other"] | None  # None takes a rating back
+
+
+@router.put("/messages/{message_id}/feedback", status_code=status.HTTP_204_NO_CONTENT)
+async def rate_answer(message_id: str, body: FeedbackIn, user: User = Depends(get_current_user),
+                      session: AsyncSession = Depends(get_session)):
+    """The student's verdict on one of their own answers. It is deleted and exported with the conversation."""
+    message = (await session.execute(
+        select(Message).join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Message.id == message_id, Conversation.user_id == user.id,
+               Message.role == "assistant"))).scalar_one_or_none()  # refusals too: a wrong one is worth knowing
+    if message is None:  # same 404 for missing, foreign and the student's own messages
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+    message.feedback = body.rating
+    await session.commit()

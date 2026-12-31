@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ingestion.embedder import Embedder
 from app.models import LibraryChunk, LibrarySource
-from app.retrieval import Hit, SearchResult, rrf_fuse
+from app.retrieval import Hit, SearchResult, nearest, rrf_fuse
 
 
 @dataclass
@@ -37,11 +37,7 @@ async def library_search(
             stmt = stmt.where(LibrarySource.subject == subject)
         return stmt
 
-    dist = LibraryChunk.embedding.cosine_distance(qvec).label("dist")
-    vec_rows = (await session.execute(
-        scoped(select(LibraryChunk, LibrarySource, dist)).where(LibraryChunk.embedding.is_not(None))
-        .order_by(dist).limit(candidates)
-    )).all()
+    vec_rows = await nearest(session, scoped, (LibraryChunk, LibrarySource), LibraryChunk.embedding, qvec, candidates)
 
     tsq = func.websearch_to_tsquery("simple", query)
     tsv = func.to_tsvector("simple", LibraryChunk.text)
