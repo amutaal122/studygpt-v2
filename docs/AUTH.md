@@ -1,11 +1,16 @@
-# Authentication: email + one-time code
+# Authentication: emailed code or link
 
 Flow: the page sends the address to the API (`POST /auth/otp/request`), Supabase emails a 6-digit code, and the page sends the
 code back (`POST /auth/otp/verify`). The API keeps the tokens in `HttpOnly` cookies, so scripts in the page cannot read
 them, and creates a free-plan user on the first request. `GET /auth/session`, `POST /auth/refresh` and
 `POST /auth/logout` do the rest.
 
-## Required Supabase setting (easy to miss)
+## Sign-in link
+The email's link also signs in, in the browser that asked for it (PKCE: `POST /auth/link/verify`). Add the app's address
+to Dashboard > Authentication > URL Configuration, both as Site URL and as a redirect URL (`https://your-app/**`).
+This is the only way in with the built-in mailer on newer free projects, which cannot edit the templates.
+
+## Required Supabase setting for codes (easy to miss)
 Supabase's default "Magic Link" email contains a **link, not a code**. To email a code, the template must include
 `{{ .Token }}`. Use `supabase/templates/magic_link.html`:
 - Hosted: Dashboard > Authentication > Email Templates > Magic Link (and "Confirm signup" for first-time users),

@@ -1,8 +1,13 @@
-"""Sign in with a 6-digit emailed code. Supabase sends and checks the code; the tokens stay in HttpOnly cookies."""
+"""Sign in with a 6-digit emailed code or the emailed link. Supabase sends and checks both; the tokens stay in HttpOnly
+cookies. The link uses PKCE: it only works in the browser that asked for it, so nobody can sign a student into another
+account with a link of their own."""
 
+import base64
 import hashlib
 import logging
+import secrets
 from typing import Annotated
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -22,6 +27,7 @@ EMAIL = r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
 # Per 10 minutes. Counted per address AND network, so a stranger cannot lock a student out from elsewhere; the wider
 # per-address cap still stops guessing spread over many networks. The per-network limits are high on purpose: a whole
 # campus can share one address.
+VERIFIER = "sg_verifier"  # the secret half of an emailed link, kept by the browser that asked for it
 SENDS_PER_EMAIL = 5
 TRIES_PER_EMAIL = 8   # a 6-digit code must not be guessable
 OVERALL = 4           # times the above, over all networks together
@@ -36,6 +42,10 @@ class EmailIn(BaseModel):
 
 class CodeIn(EmailIn):
     code: str = Field(pattern=r"^\d{6}$")
+
+
+class LinkIn(BaseModel):
+    code: str = Field(pattern=r"^[A-Za-z0-9-]{8,128}$")
 
 
 def get_auth_transport() -> httpx.AsyncBaseTransport | None:
@@ -70,16 +80,39 @@ async def _limit(limiter, request: Request, what: str, email: str, n: int) -> No
 
 @router.post("/otp/request", status_code=status.HTTP_204_NO_CONTENT,
              dependencies=[Depends(_guard), Depends(limit_ip("otp", SENDS_PER_IP, WINDOW_S))])
-async def send_code(req: EmailIn, request: Request, settings: Settings = Depends(get_settings), limiter=Depends(get_limiter),
+async def send_code(req: EmailIn, request: Request, response: Response, settings: Settings = Depends(get_settings), limiter=Depends(get_limiter),
                     transport=Depends(get_auth_transport)):
     email = req.email
     await _limit(limiter, request, "otp", email, SENDS_PER_EMAIL)
-    r = await _supabase(settings, transport, "/otp", {"email": email, "create_user": True})
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    back = quote(f"{request.headers['origin']}/login", safe="")  # one of our own pages: _guard checked it
+    r = await _supabase(settings, transport, f"/otp?redirect_to={back}",
+                        {"email": email, "create_user": True, "code_challenge": challenge, "code_challenge_method": "s256"})
     if r.status_code == 429:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "A code was sent recently. Please wait a minute and try again.")
     if r.status_code >= 400:
         log.warning("sign-in code not sent: HTTP %s", r.status_code)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "We could not send the email. Please try again later.")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "We could not send the email. Please try again later.")  # not 502: tunnels and CDNs swap its message for their own page
+    response.set_cookie(VERIFIER, verifier, max_age=3600, path="/", httponly=True, samesite="lax", secure=settings.cookie_secure)
+
+
+@router.post("/link/verify", dependencies=[Depends(_guard), Depends(limit_ip("verify", TRIES_PER_IP, WINDOW_S))])
+async def verify_link(req: LinkIn, request: Request, response: Response, settings: Settings = Depends(get_settings),
+                      transport=Depends(get_auth_transport)):
+    verifier = request.cookies.get(VERIFIER)
+    if not verifier:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Open the link in the browser where you asked for it, or request a new one.")
+    r = await _supabase(settings, transport, "/token?grant_type=pkce", {"auth_code": req.code, "code_verifier": verifier})
+    if r.status_code in (401, 429) or r.status_code >= 500:
+        log.warning("sign-in link not checked: HTTP %s", r.status_code)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Cannot reach the sign-in service. Please try again.")
+    if r.status_code >= 400:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That link has expired or was already used. Request a new one.")
+    tokens = r.json()
+    set_session(response, tokens, settings)
+    response.delete_cookie(VERIFIER, path="/", httponly=True, samesite="lax", secure=settings.cookie_secure)
+    return {"user": {"id": tokens["user"]["id"], "email": tokens["user"].get("email")}}
 
 
 @router.post("/otp/verify", dependencies=[Depends(_guard), Depends(limit_ip("verify", TRIES_PER_IP, WINDOW_S))])

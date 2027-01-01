@@ -27,6 +27,31 @@ export default function LoginPage() {
   const [cooldown, setCooldown] = useState(0);
   const [studentsOnly, setStudentsOnly] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  const linkUsed = useRef(false); // a link works once
+
+  // Coming back from the emailed link: ?code=... on success, #error=... otherwise.
+  useEffect(() => {
+    if (linkUsed.current) return;
+    const linkCode = new URLSearchParams(window.location.search).get("code");
+    const failed = window.location.hash.includes("error=");
+    if (!linkCode && !failed) return;
+    linkUsed.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    (async () => {
+      if (!linkCode) return setError("That link has expired or was already used. Request a new one.");
+      setBusy(true);
+      try {
+        await api("/auth/link/verify", { method: "POST", body: JSON.stringify({ code: linkCode }) });
+        const { user } = await api<{ user: Session["user"] | null }>("/auth/session");
+        if (user) signedIn({ user });
+        else setError("Your browser did not keep the sign-in. Allow cookies and request a new link.");
+      } catch (err) {
+        setError(friendly(err));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }, [signedIn]);
 
   useEffect(() => {
     if (!loading && session) router.replace(takeAfterLogin());
@@ -118,12 +143,12 @@ export default function LoginPage() {
               {busy ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />}
               Continue with email
             </button>
-            <p className="text-center text-xs text-muted">We will email you a one-time code. No password needed.</p>
+            <p className="text-center text-xs text-muted">We will email you a sign-in link or code. No password needed.</p>
           </form>
         ) : (
           <form onSubmit={verify} className="space-y-3">
             <p className="text-sm">
-              We emailed a 6-digit code to <span className="font-medium">{email}</span>.
+              We sent an email to <span className="font-medium">{email}</span>. Open its sign-in link in this browser, or type the 6-digit code if it has one.
             </p>
             <label htmlFor="code" className="text-sm font-medium">Code</label>
             <input
