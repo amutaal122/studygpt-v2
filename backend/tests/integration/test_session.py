@@ -1,5 +1,7 @@
 """Code sign-in with HttpOnly cookies. Supabase is faked, so nothing is emailed."""
 
+import base64
+import hashlib
 import json
 
 import httpx
@@ -20,7 +22,10 @@ def supabase(seen: list):
         seen.append((request.url.path, body))
         if request.url.path.endswith("/verify") and body["token"] != "123456":
             return httpx.Response(403, json={"error_code": "otp_expired"})
-        if request.url.path.endswith("/token") and body["refresh_token"] != "good":
+        if "auth_code" in body:
+            if body["auth_code"] != "linkcode123":
+                return httpx.Response(404, json={})
+        elif request.url.path.endswith("/token") and body["refresh_token"] != "good":
             return httpx.Response(400, json={})
         if request.url.path.endswith(("/verify", "/token")):
             return httpx.Response(200, json={"access_token": make_token("alice", email=EMAIL), "refresh_token": "good",
@@ -60,7 +65,29 @@ async def test_code_sign_in_sets_httponly_cookies_that_open_the_api(pg_sessionma
             assert out.status_code == 204 and (await c.get("/notes")).status_code == 401
     finally:
         app.dependency_overrides.clear()
-    assert seen[0] == ("/auth/v1/otp", {"email": EMAIL, "create_user": True})
+    path, sent = seen[0]
+    assert path == "/auth/v1/otp" and sent["email"] == EMAIL and sent["code_challenge_method"] == "s256"
+
+
+async def test_the_emailed_link_signs_in_only_the_browser_that_asked(pg_sessionmaker, tmp_path):
+    seen: list = []
+    link = {"code": "linkcode123"}
+    try:
+        async with await client(pg_sessionmaker, tmp_path, seen) as c:
+            other = await c.post("/auth/link/verify", json=link, headers=ORIGIN)
+            assert other.status_code == 400 and not seen  # no secret here: Supabase is not even asked
+            await c.post("/auth/otp/request", json={"email": EMAIL}, headers=ORIGIN)
+            verifier = c.cookies["sg_verifier"]
+            assert (await c.post("/auth/link/verify", json={"code": "wrongcode99"}, headers=ORIGIN)).status_code == 400
+            assert (await c.post("/auth/link/verify", json=link)).status_code == 403  # no Origin
+            assert (await c.post("/auth/link/verify", json=link, headers=ORIGIN)).status_code == 200
+            assert (await c.get("/auth/session")).json()["user"]["email"] == EMAIL
+            assert "sg_verifier" not in c.cookies
+    finally:
+        app.dependency_overrides.clear()
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    assert seen[0][1]["code_challenge"] == challenge
+    assert seen[-1] == ("/auth/v1/token", {"auth_code": "linkcode123", "code_verifier": verifier})
 
 
 async def test_refresh_renews_or_ends_the_session_without_looping(pg_sessionmaker, tmp_path):
